@@ -71,3 +71,25 @@
 .ikp-fb-done{margin:8px 0 0;font-size:13px;color:#cca24e}
 .ikp-fb-done:empty{display:none}
 @media (max-width:640px){.ikp-fb{right:12px;left:12px;width:auto;bottom:calc(84px + env(safe-area-inset-bottom,0px))}}
+.ikp-help{margin-top:10px;padding-top:10px;border-top:1px solid rgba(127,127,127,.25);font-size:13.5px;line-height:1.5;text-align:left}
+.ikp-help b.ikp-help-h{display:block;font-weight:600;margin-bottom:4px}
+.ikp-help ul{margin:0 0 8px;padding-left:18px}
+.ikp-help li{margin:2px 0}
+.ikp-help-btn{font:inherit;font-size:13px;color:inherit;background:none;border:1px solid currentColor;border-radius:999px;padding:4px 12px;cursor:pointer;opacity:.9}
+.ikp-help-btn:hover,.ikp-help-btn:focus-visible{opacity:1;outline:2px solid #cca24e;outline-offset:2px}
+.ikp-help-form{margin-top:8px}
+.ikp-help-form[hidden]{display:none}
+.ikp-help-form textarea{width:100%;box-sizing:border-box;min-height:58px;resize:vertical;background:rgba(127,127,127,.08);color:inherit;border:1px solid rgba(127,127,127,.4);border-radius:8px;padding:7px 9px;font:inherit;font-size:13.5px}
+.ikp-help-form textarea:focus{outline:2px solid #cca24e;outline-offset:1px}
+.ikp-help-row{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin-top:6px}
+.ikp-help-note{font-size:12px;opacity:.8;flex:1 1 200px}
+.ikp-help-done{margin:6px 0 0;font-weight:600}
+.ikp-help-done:empty{display:none}
+.ikp-warm{display:inline-flex;align-items:center;gap:7px;font-size:12.5px;opacity:.85;margin:8px 0 0}
+.ikp-warm .ikp-dot{width:7px;height:7px;border-radius:50%;background:#cca24e;box-shadow:0 0 0 3px rgba(204,162,78,.2)}
+.ikp-warm.is-ready .ikp-dot{background:#7bb98a;box-shadow:0 0 0 3px rgba(123,185,138,.2)}
+.ikp-warm:not(.is-ready) .ikp-dot{animation:ikp-pulse 1.2s ease-in-out infinite}
+@keyframes ikp-pulse{50%{opacity:.35}}
+@media (prefers-reduced-motion:reduce){.ikp-warm .ikp-dot{animation:none!important}}
+.ikp-folder{font:inherit;font-size:13px;color:inherit;background:none;border:0;padding:0;text-decoration:underline;cursor:pointer}
+.ikp-folder:hover,.ikp-folder:focus-visible{opacity:1;outline:none;color:#cca24e}

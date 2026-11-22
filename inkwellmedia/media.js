@@ -1327,11 +1327,13 @@ import { DESTS as SHERPA_DESTS, planFor as sherpaPlanFor, mountMediaAsk } from '
     }
     return { canvas, W, H };
   }
-  function orderList(host, label, extra) {
+  function orderList(host, label, extra, only) {
     const draw = () => {
-      host.querySelector('[data-order]').innerHTML = `<p class="plabel">${label}</p><ol class="join-list">${selectedFiles.map((f, i) => `<li><span>${escapeHtml(f.name)}</span><span class="join-btns"><button type="button" class="transform-btn" data-up="${i}" ${i === 0 ? 'disabled' : ''} aria-label="Move ${escapeHtml(f.name)} up">↑</button><button type="button" class="transform-btn" data-down="${i}" ${i === selectedFiles.length - 1 ? 'disabled' : ''} aria-label="Move ${escapeHtml(f.name)} down">↓</button></span></li>`).join('')}</ol>`;
+      const idx = selectedFiles.map((f, i) => i).filter((i) => !only || only(selectedFiles[i]));
+      host.querySelector('[data-order]').innerHTML = `<p class="plabel">${label}</p><ol class="join-list">${idx.map((i, k) => { const f = selectedFiles[i]; return `<li><span>${escapeHtml(f.name)}</span><span class="join-btns"><button type="button" class="transform-btn" data-up="${k}" ${k === 0 ? 'disabled' : ''} aria-label="Move ${escapeHtml(f.name)} up">↑</button><button type="button" class="transform-btn" data-down="${k}" ${k === idx.length - 1 ? 'disabled' : ''} aria-label="Move ${escapeHtml(f.name)} down">↓</button></span></li>`; }).join('')}</ol>`;
       host.querySelectorAll('[data-up],[data-down]').forEach((b) => b.addEventListener('click', () => {
-        const i = +(b.dataset.up ?? b.dataset.down), j = b.dataset.up !== undefined ? i - 1 : i + 1;
+        const k = +(b.dataset.up ?? b.dataset.down), k2 = b.dataset.up !== undefined ? k - 1 : k + 1;
+        const i = idx[k], j = idx[k2];
         [selectedFiles[i], selectedFiles[j]] = [selectedFiles[j], selectedFiles[i]]; draw();
       }));
     };
@@ -1519,6 +1521,104 @@ import { DESTS as SHERPA_DESTS, planFor as sherpaPlanFor, mountMediaAsk } from '
   const checkupFixes = new Map();
   const FIX_LABELS = { clean:'remove location & camera data', jpg:'save as JPG', shrink:'make it smaller', mp4:'convert to MP4 (H.264)' };
 
+
+  /* ---------- round 22: signature cleaner (paper photo → see-through PNG), all on a canvas ---------- */
+  let signState = null;
+  async function setupSignEditor(host, file) {
+    const img = await loadImage(file);
+    const scale = Math.min(1, 2400 / Math.max(img.width, img.height));
+    const W = Math.max(1, Math.round(img.width * scale)), H = Math.max(1, Math.round(img.height * scale));
+    const src = document.createElement('canvas'); src.width = W; src.height = H;
+    const sctx = src.getContext('2d', { willReadFrequently: true }); sctx.drawImage(img, 0, 0, W, H);
+    if (img.close) img.close();
+    const data = sctx.getImageData(0, 0, W, H).data;
+    // paper brightness, estimated on a coarse grid (brightest value in each cell, smoothed) so shadows and uneven light don't turn grey
+    const cell = Math.max(8, Math.round(Math.max(W, H) / 40)), gw = Math.ceil(W / cell), gh = Math.ceil(H / cell);
+    const grid = new Float32Array(gw * gh), lum = new Float32Array(W * H);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = (y * W + x) * 4; lum[y * W + x] = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]; }
+    for (let gy = 0; gy < gh; gy++) for (let gx = 0; gx < gw; gx++) {
+      const vals = [];
+      for (let y = gy * cell; y < Math.min(H, (gy + 1) * cell); y += 2) for (let x = gx * cell; x < Math.min(W, (gx + 1) * cell); x += 2) vals.push(lum[y * W + x]);
+      vals.sort((a, b) => a - b); grid[gy * gw + gx] = vals.length ? vals[Math.floor(vals.length * 0.9)] : 255;
+    }
+    const sm = new Float32Array(gw * gh);
+    for (let gy = 0; gy < gh; gy++) for (let gx = 0; gx < gw; gx++) { let t = 0, n = 0, mx = 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const yy = gy + dy, xx = gx + dx; if (yy < 0 || xx < 0 || yy >= gh || xx >= gw) continue; const v = grid[yy * gw + xx]; t += v; n++; if (v > mx) mx = v; } sm[gy * gw + gx] = Math.max(t / n, mx * 0.92); }
+    const dark = new Float32Array(W * H);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const fx = Math.min(gw - 1.001, Math.max(0, x / cell - 0.5)), fy = Math.min(gh - 1.001, Math.max(0, y / cell - 0.5));
+      const x0 = Math.floor(fx), y0 = Math.floor(fy), ax = fx - x0, ay = fy - y0, x1 = Math.min(gw - 1, x0 + 1), y1 = Math.min(gh - 1, y0 + 1);
+      const bg = (sm[y0 * gw + x0] * (1 - ax) + sm[y0 * gw + x1] * ax) * (1 - ay) + (sm[y1 * gw + x0] * (1 - ax) + sm[y1 * gw + x1] * ax) * ay;
+      dark[y * W + x] = Math.max(0, Math.min(1, 1 - lum[y * W + x] / Math.max(40, bg)));
+    }
+    // Otsu on the darkness values to find where ink starts
+    const hist = new Uint32Array(256); for (let i = 0; i < dark.length; i++) hist[Math.round(dark[i] * 255)]++;
+    let sum = 0; for (let i = 0; i < 256; i++) sum += i * hist[i];
+    let sB = 0, wB = 0, best = 0, th = 60;
+    for (let t = 0; t < 256; t++) { wB += hist[t]; if (!wB) continue; const wF = dark.length - wB; if (!wF) break; sB += t * hist[t]; const mB = sB / wB, mF = (sum - sB) / wF, v = wB * wF * (mB - mF) * (mB - mF); if (v > best) { best = v; th = t; } }
+    signState = { W, H, data, dark, auto: Math.max(0.08, Math.min(0.5, th / 255)) };
+    host.innerHTML = `<div class="sign-wrap"><canvas id="sg-preview" class="preview checkerboard" style="max-height:260px;width:auto;max-width:100%;display:block;margin:0 auto 12px" aria-label="Preview of the cleaned signature"></canvas></div>
+      <div class="field"><label for="sg-str">How much to keep</label><input type="range" id="sg-str" min="-10" max="10" step="1" value="0" aria-describedby="sg-str-h"/><p class="note-soft" id="sg-str-h" style="text-align:left;margin:2px 0 10px">Slide left if paper marks or shadows show; slide right if thin strokes disappear.</p></div>
+      <div class="field-row"><div class="field"><label for="sg-ink">Ink colour</label><select id="sg-ink"><option value="black" selected>Black</option><option value="blue">Dark blue</option><option value="orig">As it was</option></select></div>
+      <div class="field"><label for="sg-size">Size</label><select id="sg-size"><option value="1200" selected>Standard (1200 px wide)</option><option value="600">Small (600 px)</option><option value="0">Full size</option></select></div></div>
+      <label class="opt-check"><input type="checkbox" id="sg-crop" checked/> Trim the empty space around it</label>
+      <p class="note-soft" style="text-align:left;margin:4px 0 16px">Sign in dark ink on plain white paper and take the photo straight on, in good light. You get a PNG with a see-through background that sits on any document.</p>`;
+    const draw = () => { const c = renderSignature({ preview: true }); const pv = $('sg-preview'); if (!pv || !c) return; pv.width = c.width; pv.height = c.height; pv.getContext('2d').drawImage(c, 0, 0); };
+    ['sg-str', 'sg-ink', 'sg-crop'].forEach((id) => $(id).addEventListener('input', draw));
+    draw();
+  }
+  function renderSignature({ preview = false } = {}) {
+    if (!signState) return null;
+    const { W, H, data, dark, auto } = signState;
+    const shift = (+($('sg-str') || {}).value || 0) * 0.018;
+    const lo = Math.max(0.03, auto * 0.75 - shift), hi = lo + Math.max(0.06, auto * 0.5);
+    const ink = ($('sg-ink') || {}).value || 'black';
+    const col = ink === 'blue' ? [24, 44, 128] : [17, 17, 20];
+    const alpha = new Uint8ClampedArray(W * H);
+    let minX = W, minY = H, maxX = -1, maxY = -1;
+    for (let i = 0; i < dark.length; i++) {
+      const a = Math.max(0, Math.min(1, (dark[i] - lo) / (hi - lo)));
+      const v = Math.round(a * 255); alpha[i] = v;
+      if (v > 64) { const x = i % W, y = (i / W) | 0; if (x < minX) minX = x; if (x > maxX) maxX = x; if (y < minY) minY = y; if (y > maxY) maxY = y; }
+    }
+    if (maxX < 0) { minX = 0; minY = 0; maxX = W - 1; maxY = H - 1; }
+    if (!($('sg-crop') || {}).checked) { minX = 0; minY = 0; maxX = W - 1; maxY = H - 1; }
+    else { const pad = Math.round(Math.max(maxX - minX, maxY - minY) * 0.04) + 4; minX = Math.max(0, minX - pad); minY = Math.max(0, minY - pad); maxX = Math.min(W - 1, maxX + pad); maxY = Math.min(H - 1, maxY + pad); }
+    const cw = maxX - minX + 1, ch = maxY - minY + 1;
+    const out = document.createElement('canvas'); out.width = cw; out.height = ch;
+    const octx = out.getContext('2d'); const od = octx.createImageData(cw, ch);
+    for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) {
+      const si = (y + minY) * W + (x + minX), o = (y * cw + x) * 4;
+      if (ink === 'orig') { const d = si * 4; od.data[o] = Math.max(0, data[d] - 40); od.data[o + 1] = Math.max(0, data[d + 1] - 40); od.data[o + 2] = Math.max(0, data[d + 2] - 40); }
+      else { od.data[o] = col[0]; od.data[o + 1] = col[1]; od.data[o + 2] = col[2]; }
+      od.data[o + 3] = alpha[si];
+    }
+    octx.putImageData(od, 0, 0);
+    const target = preview ? 700 : +(($('sg-size') || {}).value || 1200);
+    if (!target || cw <= target) return out;
+    const sc = target / cw, r = document.createElement('canvas'); r.width = target; r.height = Math.max(1, Math.round(ch * sc));
+    const rctx = r.getContext('2d'); rctx.imageSmoothingQuality = 'high'; rctx.drawImage(out, 0, 0, r.width, r.height);
+    return r;
+  }
+
+  /* ---------- round 22: photo slideshow video (canvas frames + ffmpeg, optional crossfade and music) ---------- */
+  const SLIDE_SHAPES = { wide: [1920, 1080, 'Wide 16:9 (YouTube, TV)'], tall: [1080, 1920, 'Tall 9:16 (Reels, TikTok, Shorts)'], square: [1080, 1080, 'Square 1:1'], portrait: [1080, 1350, 'Portrait 4:5 (Instagram feed)'] };
+  async function slideFrame(file, W, H, fit) {
+    const img = await loadImage(file);
+    const c = document.createElement('canvas'); c.width = W; c.height = H; const ctx = c.getContext('2d');
+    ctx.fillStyle = fit === 'white' ? '#ffffff' : '#000000'; ctx.fillRect(0, 0, W, H);
+    const cover = Math.max(W / img.width, H / img.height), contain = Math.min(W / img.width, H / img.height);
+    if (fit === 'blur') {
+      ctx.save(); ctx.filter = 'blur(36px) brightness(0.7)'; const cw = img.width * cover * 1.08, chh = img.height * cover * 1.08; ctx.drawImage(img, (W - cw) / 2, (H - chh) / 2, cw, chh); ctx.restore();
+    }
+    const k = fit === 'fill' ? cover : contain, w = img.width * k, h = img.height * k;
+    ctx.imageSmoothingQuality = 'high'; ctx.drawImage(img, (W - w) / 2, (H - h) / 2, w, h);
+    if (img.close) img.close();
+    return await canvasBlob(c, 'image/jpeg', 0.9);
+  }
+  async function audioLength(file) {
+    return await new Promise((res) => { const a = document.createElement('audio'); const u = URL.createObjectURL(file); a.preload = 'metadata'; a.onloadedmetadata = () => { URL.revokeObjectURL(u); res(isFinite(a.duration) ? a.duration : 0); }; a.onerror = () => { URL.revokeObjectURL(u); res(0); }; a.src = u; setTimeout(() => res(0), 8000); });
+  }
+
   /* ---------- tool registry ---------- */
   const ICONS = {
     img: '<path d="M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/>',
@@ -1563,6 +1663,8 @@ import { DESTS as SHERPA_DESTS, planFor as sherpaPlanFor, mountMediaAsk } from '
     frames: '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="M2 8h20M2 16h20M6 4v4M10 4v4M14 4v4M18 4v4M6 16v4M10 16v4M14 16v4M18 16v4"/><circle cx="12" cy="12" r="1.5"/>',
     rotvid: '<rect x="3" y="7" width="12" height="12" rx="2"/><path d="m15 11 5-3v10l-5-3"/><path d="M5 4a7 7 0 0 1 9-1"/><path d="M14 1v3h-3"/>',
     redact: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9h10"/><rect x="7" y="12" width="8" height="3" fill="currentColor"/>',
+    sign: '<path d="M3 17c3-4 5-9 7-9s-1 9 1 9 3-5 5-5-1 5 1 5 2-2 4-2"/><path d="M3 21h18"/>',
+    slideshow: '<rect x="3" y="5" width="13" height="10" rx="1.5"/><path d="M7 19h13a1 1 0 0 0 1-1V9"/><path d="m8.5 8 4 2-4 2z"/>',
     sparkle: '<path d="m12 3-1.4 3.6L7 8l3.6 1.4L12 13l1.4-3.6L17 8l-3.6-1.4z"/><path d="m5 14-.8 2.2L2 17l2.2.8L5 20l.8-2.2L8 17l-2.2-.8z"/><path d="m19 14-.8 2.2L16 17l2.2.8L19 20l.8-2.2L22 17l-2.2-.8z"/>',
   };
   const svg = (p, stroke='#cca24e') => `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="${stroke}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
@@ -1583,6 +1685,8 @@ import { DESTS as SHERPA_DESTS, planFor as sherpaPlanFor, mountMediaAsk } from '
     'video-music': { note:'The picture is copied without re-encoding, so long clips are quick.', softMB:200, hardMB:1024 },
     'video-frames': { note:'Only the frames you pick are saved, so long videos are fine.', softMB:300, hardMB:1500 },
     'video-rotate': { note:'The whole video is re-encoded; short clips work best. A desktop is recommended.', softMB:100, hardMB:400 },
+    'sign-clean': { note:'The photo is shrunk to 2,400 px on its long side before cleaning, so any phone photo is quick.', softMB:30, hardMB:120 },
+    'video-slideshow': { note:'Each photo is fitted to the frame one at a time; the video engine then needs memory for the finished clip. Up to 100 photos.', softMB:150, hardMB:600 },
     'image-pdf': { note:'All the pictures are held in memory together, so very large scans may need a computer.', softMB:60, hardMB:250 },
     'video-gif': { note:'Keep clips to a few seconds — GIFs grow fast. A desktop is recommended.', softMB:60, hardMB:250 },
     'video-join': { note:'All the clips are held in memory at once, so keep the total under a few hundred MB. A desktop is recommended.', softMB:100, hardMB:300 },
@@ -2927,6 +3031,86 @@ import { DESTS as SHERPA_DESTS, planFor as sherpaPlanFor, mountMediaAsk } from '
         return { blob: zip, name: `inkwell-${r.suffix}-${named.length}-files.zip`, mime: 'application/zip', compare: false, batchCount: named.length, batchOutputBytes: named.reduce((n, o) => n + o.blob.size, 0), notes, outputs: named, perFile };
       },
     },
+
+    /* ---------- round 22 ---------- */
+    'sign-clean': {
+      group:'Images', engine:'canvas', name:'Transparent signature maker', blurb:'Photo of your signature → see-through PNG', icon:ICONS.sign,
+      accept:'image/*,.heic,.heif', dropText:'Drop a photo of your signature, or click to choose', dropSub:'Signed in dark ink on white paper · JPG, PNG or HEIC',
+      async options(host, file){ await setupSignEditor(host, file); },
+      async run(file){
+        const c = renderSignature(); if (!c) throw new Error('decode');
+        const blob = await canvasBlob(c, 'image/png');
+        return { blob, name:file.name.replace(/\.[^.]+$/,'') + '-signature.png', mime:'image/png', compare:false, note:`${c.width} × ${c.height} px PNG with a see-through background. Keep it private: anyone with this file can paste your signature.` };
+      },
+    },
+    'video-slideshow': {
+      group:'Video & audio', engine:'ffmpeg', combine:true, canGo:(fs) => fs.filter((f) => !isAudioFile(f)).length >= 2, name:'Photo slideshow maker', blurb:'Turn photos (and a song) into an MP4', icon:ICONS.slideshow,
+      accept:'image/*,.heic,.heif,audio/*,.mp3,.m4a,.wav,.aac', dropText:'Drop 2 to 100 photos, plus a song if you like', dropSub:'Pick them all at once: JPG, PNG, HEIC + MP3, M4A or WAV',
+      options(host){
+        const pics = selectedFiles.filter((f) => !isAudioFile(f)), song = selectedFiles.find(isAudioFile);
+        selectedFiles = [...pics, ...(song ? [song] : [])];
+        const ok = pics.length >= 2;
+        const extra = `<div class="field-row"><div class="field"><label for="ss-shape">Shape</label><select id="ss-shape">${Object.entries(SLIDE_SHAPES).map(([k, v]) => `<option value="${k}">${v[2]}</option>`).join('')}</select></div>
+          <div class="field"><label for="ss-sec">Each photo shows for</label><select id="ss-sec"><option value="2">2 seconds</option><option value="3" selected>3 seconds</option><option value="4">4 seconds</option><option value="5">5 seconds</option><option value="7">7 seconds</option></select></div></div>
+          <div class="field-row"><div class="field"><label for="ss-fit">Photos that don’t fit the shape</label><select id="ss-fit"><option value="blur" selected>Blurred background</option><option value="fill">Fill the frame (trims edges)</option><option value="black">Black bars</option><option value="white">White bars</option></select></div>
+          <div class="field"><label for="ss-tr">Between photos</label><select id="ss-tr"><option value="fade" selected>Crossfade</option><option value="cut">Straight cut</option></select></div></div>
+          ${song ? `<p class="note-soft" style="text-align:left;margin:0 0 6px">Music: <b>${escapeHtml(song.name)}</b></p><label class="opt-check"><input type="checkbox" id="ss-fitsong"/> Make the slideshow as long as the song</label><label class="opt-check"><input type="checkbox" id="ss-fade" checked/> Fade the music out at the end</label>` : `<p class="note-soft" style="text-align:left;margin:0 0 6px">Want music? Click “Change file” and pick a song together with the photos.</p>`}
+          ${!ok ? `<p class="err" style="margin:8px 0">Choose at least two photos. Click “Change file” and pick them together.</p>` : pics.length > 100 ? `<p class="err" style="margin:8px 0">That’s more than 100 photos; only the first 100 are used.</p>` : ''}
+          <p class="note-soft" style="text-align:left;margin:4px 0 16px">Made on your device as an MP4 that plays everywhere. Use music you have the rights to.</p>`;
+        orderList(host, 'Order', extra, (f) => !isAudioFile(f));
+        if ($('ss-fitsong')) { const sync = () => { $('ss-sec').disabled = $('ss-fitsong').checked; }; $('ss-fitsong').addEventListener('change', sync); sync(); }
+        setTimeout(() => { $('go').disabled = !ok; }, 0);
+      },
+      goLabel:(fs) => `Make the slideshow (${Math.min(100, fs.filter((f) => !isAudioFile(f)).length)} photos)`,
+      async runAll(files){
+        const pics = files.filter((f) => !isAudioFile(f)).slice(0, 100), song = files.find(isAudioFile);
+        if (pics.length < 2) throw new Error('slides-few');
+        const [W, H] = SLIDE_SHAPES[$('ss-shape').value] || SLIDE_SHAPES.wide;
+        const fit = $('ss-fit').value, fade = $('ss-tr').value === 'fade' && pics.length <= 40;
+        const T = fade ? 0.8 : 0;
+        let d = +$('ss-sec').value || 3;
+        let songLen = song ? await audioLength(song) : 0;
+        if (song && $('ss-fitsong') && $('ss-fitsong').checked && songLen > 0) d = Math.max(1, Math.min(20, (songLen - T) / pics.length));
+        const total = pics.length * d + T;
+        const f = await ensureFfmpeg(() => { $('w-label').textContent = 'Loading the engine…'; $('w-note').textContent = 'Downloading the media engine for the first time (~30 MB). This only happens once.'; });
+        const names = [];
+        for (let i = 0; i < pics.length; i++) {
+          if (cancelRequested) throw new Error('cancelled');
+          $('w-label').textContent = `Preparing photo ${i + 1} of ${pics.length}…`; $('w-note').textContent = 'Fitting each photo to the frame, on your device.';
+          const blob = await slideFrame(pics[i], W, H, fit);
+          const n = `ss-${String(i).padStart(3, '0')}.jpg`; await f.writeFile(n, new Uint8Array(await blob.arrayBuffer())); names.push(n);
+        }
+        const args = [];
+        let graph = '', vmap = '';
+        if (fade) {
+          names.forEach((n) => args.push('-loop', '1', '-framerate', '30', '-t', (d + T).toFixed(3), '-i', n));
+          let prev = '[0:v]';
+          for (let i = 1; i < names.length; i++) { const out = i === names.length - 1 ? '[vx]' : `[x${i}]`; graph += `${prev}[${i}:v]xfade=transition=fade:duration=${T}:offset=${(i * d).toFixed(3)}${out};`; prev = out; }
+          graph += `[vx]format=yuv420p[v]`; vmap = '[v]';
+        } else {
+          await f.writeFile('ss-list.txt', new TextEncoder().encode(names.map((n) => `file '${n}'\nduration ${d}\n`).join('') + `file '${names[names.length - 1]}'\n`));
+          args.push('-f', 'concat', '-safe', '0', '-i', 'ss-list.txt');
+          graph = `[0:v]fps=30,format=yuv420p[v]`; vmap = '[v]';
+        }
+        let amap = [];
+        const ai = fade ? names.length : 1;
+        if (song) {
+          const ax = (song.name.split('.').pop() || 'mp3').toLowerCase().replace(/[^a-z0-9]/g, '') || 'mp3';
+          await f.writeFile('ss-song.' + ax, await fetchFile(song));
+          args.push('-i', 'ss-song.' + ax);
+          const ach = ['aresample=48000', 'aformat=channel_layouts=stereo'];
+          if ($('ss-fade') && $('ss-fade').checked && total > 4) ach.push(`afade=t=out:st=${(total - 2.5).toFixed(2)}:d=2.5`);
+          graph += `;[${ai}:a]${ach.join(',')}[a]`; amap = ['-map', '[a]', '-c:a', 'aac', '-b:a', '192k'];
+        }
+        $('w-label').textContent = 'Making the video…'; $('w-note').textContent = `Working on your device: ${pics.length} photos, about ${Math.round(total)} seconds of video.`;
+        await f.exec([...args, '-filter_complex', graph, '-map', vmap, ...amap, '-map_metadata', '-1', '-c:v', 'libx264', '-preset', 'veryfast', '-tune', 'stillimage', '-crf', '22', '-r', '30', '-t', total.toFixed(3), '-movflags', '+faststart', 'ss-out.mp4']);
+        const data = await f.readFile('ss-out.mp4');
+        for (const n of [...names, 'ss-list.txt', 'ss-out.mp4', ...(song ? ['ss-song.' + ((song.name.split('.').pop() || 'mp3').toLowerCase().replace(/[^a-z0-9]/g, '') || 'mp3')] : [])]) { try { await f.deleteFile(n); } catch (_) {} }
+        if (!(data && data.length > 1024)) throw new Error('empty-output');
+        const note = `${pics.length} photos, ${W} × ${H}, ${Math.round(total)} seconds${song ? ', with music' : ''}.${$('ss-tr').value === 'fade' && !fade ? ' Over 40 photos, so straight cuts were used to save memory.' : ''}`;
+        return { blob:new Blob([data.buffer], { type:'video/mp4' }), name:`slideshow-${pics.length}-photos.mp4`, mime:'video/mp4', compare:false, note };
+      },
+    },
   };
 
   /* ---------- hub rendering ---------- */
@@ -2975,7 +3159,9 @@ import { DESTS as SHERPA_DESTS, planFor as sherpaPlanFor, mountMediaAsk } from '
     'image-redact':'/blur-image/',
     'video-music':'/add-music-to-video/',
     'video-frames':'/video-to-jpg/',
-    'video-rotate':'/rotate-video/'
+    'video-rotate':'/rotate-video/',
+    'sign-clean':'/transparent-signature/',
+    'video-slideshow':'/photo-slideshow-maker/'
   };
 
   const HUB_POPULAR = ['image-compress','image-resize','image-convert','heic-jpg','remove-background','strip-metadata','video-compress','video-mp4','video-trim','extract-audio','video-captions','image-ocr','image-to-size','video-gif'];
@@ -3024,6 +3210,13 @@ import { DESTS as SHERPA_DESTS, planFor as sherpaPlanFor, mountMediaAsk } from '
   };
   const clearErr = () => $('err-slot').innerHTML = '';
   const showErr = (t,d) => $('err-slot').innerHTML = `<div class="err"><b>${t}</b><br>${d}</div>`;
+  // round 22: plain next steps and "Report this problem" under a failed job (never sends the file)
+  function attachHelp(detail) {
+    const el = $('err-slot').querySelector('.err'); if (!el || !window.InkwellPlus || !window.InkwellPlus.problemHelp) return;
+    const heavy = current && /ffmpeg|mixed|speech|upscale|background/.test(current.engine || '');
+    const size = selectedFiles.reduce((n, f) => n + (f.size || 0), 0);
+    window.InkwellPlus.problemHelp(el, { app: 'Media', tool: current ? current.name : '', title: (el.querySelector('b') || {}).textContent || 'Error', detail: `${String(detail || '').slice(0, 220)} [${selectedFiles.length} file(s), ${fmtSize(size)}${selectedFiles[0] ? ', ' + ((selectedFiles[0].name.split('.').pop() || '').toLowerCase()) : ''}]`, heavy });
+  }
   let elapsedTimer = null, startedAt = 0, gotRealProgress = false;
   function startWorking(){
     gotRealProgress = false; startedAt = Date.now();
@@ -3062,7 +3255,7 @@ import { DESTS as SHERPA_DESTS, planFor as sherpaPlanFor, mountMediaAsk } from '
     $('capacity-recommended').textContent = `~${mbLabel(limits.softMB)}`;
     $('capacity-maximum').textContent = mbLabel(limits.hardMB);
     $('capacity-note').textContent = `Available browser memory may limit processing below the maximum. ${limits.note}${currentId === 'recipe' ? ' Several files run one at a time; the final ZIP also needs memory.' : current.batch ? ' Batches run one image at a time; the final ZIP also needs memory. Try fewer images if a batch fails.' : ' Choose one file at a time.'}`;
-    $('ready-warn').innerHTML=''; $('done-note').innerHTML='';
+    $('ready-warn').innerHTML=''; $('done-note').innerHTML=''; if ($('warm-slot')) $('warm-slot').innerHTML='';
     document.querySelector('.seo-intro')?.classList.remove('hidden');
     document.querySelector('.faq')?.classList.remove('hidden');
     if (current.engine === 'ffmpeg') ensureFfmpeg().catch(() => {});
@@ -3077,6 +3270,7 @@ import { DESTS as SHERPA_DESTS, planFor as sherpaPlanFor, mountMediaAsk } from '
     }
     show('s-pick');
     const ph = $('paste-hint'); if (/image/.test(current.accept || '')) addPasteHint(); else if (ph) ph.remove();
+    addFolderPick();
     window.scrollTo({top:0,behavior:'smooth'});
   }
   function backToHub(){
@@ -3094,7 +3288,26 @@ import { DESTS as SHERPA_DESTS, planFor as sherpaPlanFor, mountMediaAsk } from '
   drop.addEventListener('click', () => fileInput.click());
   drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('drag'); });
   drop.addEventListener('dragleave', () => drop.classList.remove('drag'));
-  drop.addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('drag'); if (e.dataTransfer.files.length) handleFiles(e.dataTransfer.files); });
+  drop.addEventListener('drop', async e => {
+    e.preventDefault(); drop.classList.remove('drag');
+    const multi = current && (current.batch || current.combine);
+    const fs = multi && window.InkwellPlus && window.InkwellPlus.filesFromDrop ? await window.InkwellPlus.filesFromDrop(e.dataTransfer, current.accept) : [...e.dataTransfer.files];
+    if (fs.length) handleFiles(fs);
+  });
+  // round 22: batch tools can take a whole folder (subfolders included, up to 500 files)
+  function addFolderPick() {
+    const pick = $('s-pick'); const P = window.InkwellPlus;
+    $('folder-pick')?.remove();
+    if (!pick || !current || !(current.batch || current.combine) || !P || !P.canPickFolder || !P.canPickFolder()) return;
+    const p = document.createElement('p'); p.className = 'paste-hint'; p.id = 'folder-pick';
+    p.innerHTML = '<button type="button" class="ikp-folder" id="folder-btn">Or choose a whole folder</button>';
+    pick.appendChild(p);
+    $('folder-btn').addEventListener('click', async () => {
+      const fs = await P.pickFolder(current.accept);
+      if (fs.length) handleFiles(fs);
+      else showErr('No matching files in that folder', 'This tool takes ' + (current.dropSub || 'the file types shown above') + '.');
+    });
+  }
   fileInput.addEventListener('change', e => { if (e.target.files.length) handleFiles(e.target.files); });
 
   async function handleFiles(fileList){
@@ -3115,7 +3328,7 @@ import { DESTS as SHERPA_DESTS, planFor as sherpaPlanFor, mountMediaAsk } from '
     $('recipe-pre')?.remove();
     $('go').textContent = current.goLabel ? current.goLabel(files) : current.combine ? `${current.name} (${files.length})` : files.length > 1 ? `${current.name} — ${files.length} ${noun}` : current.name;
     $('go').disabled = true; show('s-ready');
-    try { await current.options($('opts'), files[0]); $('go').disabled = !!(current.canGo && !current.canGo(files)); afterOptions(); }
+    try { await current.options($('opts'), files[0]); $('go').disabled = !!(current.canGo && !current.canGo(files)); afterOptions(); warmEngine(files); }
     catch (error) { showErr("Couldn't open this file", 'Try a standard JPG, PNG, WebP, HEIC, MP4 or MOV file.'); console.error(error); }
     const warn = $('ready-warn');
     warn.innerHTML = files.some(file => file.size > lim.softMB * 1048576)
@@ -3124,7 +3337,23 @@ import { DESTS as SHERPA_DESTS, planFor as sherpaPlanFor, mountMediaAsk } from '
     if (isSmallDevice() && current.engine === 'ffmpeg' && totalBytes > 80 * 1048576) warn.insertAdjacentHTML('beforeend', `<div class="err" style="border-color:var(--brass-line);background:var(--brass-soft);color:var(--muted)"><b style="color:var(--brass)">This is a big video for a phone.</b><br>Phones give a browser less memory than a computer, so it may stop part-way. Close other apps and tabs, keep the screen on, or use a computer for this one.</div>`);
   }
 
-  $('change').addEventListener('click', () => { resetSelection(); show('s-pick'); });
+  // round 22: start loading the engine or AI model while the visitor picks options, and say when it's ready
+  function warmEngine(files) {
+    const P = window.InkwellPlus; const warn = $('ready-warn'); if (!P || !P.warmChip || !warn || !current) return;
+    let slot = $('warm-slot'); if (!slot) { slot = document.createElement('div'); slot.id = 'warm-slot'; warn.insertAdjacentElement('beforebegin', slot); }
+    slot.innerHTML = '';
+    const eng = current.engine, vid = files.some(isVideoFile) || files.some(isAudioFile);
+    let job = null;
+    if (eng === 'ffmpeg' || (eng === 'mixed' && vid) || currentId === 'video-slideshow') job = { load: () => ensureFfmpeg(), already: !!ffmpeg, label: ffmpegLoading ? 'Getting the video engine ready…' : 'Getting the video engine ready (about 30 MB the first time)…', ready: 'Video engine ready' };
+    else if (eng === 'ocr') job = { load: () => ensureOcr(($('ocr-lang') && $('ocr-lang').value) || 'eng'), label: 'Getting the text reader ready…', ready: 'Text reader ready' };
+    else if (eng === 'upscale') job = { load: () => ensureUpscaler(), label: 'Getting the AI model ready…', ready: 'AI model ready' };
+    else if (eng === 'face') job = { load: () => ensureFaceApi(), label: 'Getting the face finder ready…', ready: 'Face finder ready' };
+    else if (eng === 'background') job = { load: () => ensureBackgroundRemoval(), label: 'Getting the background remover ready…', ready: 'Background remover ready' };
+    else if (files.some(isHeicFile)) job = { load: () => ensureHeic(), label: 'Getting the iPhone photo reader ready…', ready: 'iPhone photo reader ready' };
+    if (!job) return;
+    P.warmChip(slot, job.load, { label: job.label, ready: job.ready, already: job.already });
+  }
+  $('change').addEventListener('click', () => { resetSelection(); show('s-pick'); const w = $('warm-slot'); if (w) w.innerHTML = ''; });
   $('again').addEventListener('click', () => { if (currentId === 'checkup-fix') { backToHub(); return; } if (currentId === 'recipe' && recipeId) { openRecipe(recipeId); return; } if (current && current.noFile) { openTool(currentId); return; } resetSelection(); show('s-pick'); });
 
   function renderResult({ blob, name, mime, compare, inputBytes, batchCount=0, batchOutputBytes=0, notes=[], outputs=[], original=null, perFile=null }) {
@@ -3164,11 +3393,26 @@ import { DESTS as SHERPA_DESTS, planFor as sherpaPlanFor, mountMediaAsk } from '
     if (!batchCount && original && mime.startsWith('image/') && COMPARE_TOOLS.has(currentId)) setupCompare(original, outUrl);
     if (batchCount && perFile && perFile.length) renderPerFile(perFile);
     setupShare(lastOutputs);
+    setupSaveFolder(lastOutputs);
     renderNextSteps(lastOutputs);
     show('s-done'); celebrate(); maybeShowCapture();
     try {
       if (window.InkwellPlus) window.InkwellPlus.recordJob({ app: 'Media', tool: current.name, url: currentId === 'recipe' ? '/inkwellmedia/?recipe=' + recipeId : (TOOL_PATHS[currentId] || location.pathname), outputs: lastOutputs });
     } catch (_) {}
+  }
+
+  // round 22: several results can go straight into a folder instead of a ZIP (Chrome and Edge on computers)
+  function setupSaveFolder(outs) {
+    $('save-folder')?.remove();
+    const P = window.InkwellPlus;
+    if (!P || !P.canSaveToFolder || !P.canSaveToFolder() || !outs || outs.length < 2) return;
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'btn btn-ghost'; b.id = 'save-folder'; b.textContent = `Save the ${outs.length} files to a folder`;
+    $('download').insertAdjacentElement('afterend', b);
+    b.addEventListener('click', async () => {
+      b.disabled = true;
+      try { const r = await P.saveToFolder(outs); b.textContent = `Saved ${r.count} files to “${r.folder}”`; }
+      catch (e) { b.disabled = false; if (!/AbortError/.test(String(e && e.name))) b.textContent = 'Couldn’t save there. Use Download ZIP instead.'; }
+    });
   }
 
   /* ---------- round 17: before/after slider, each file in a batch, a small finish moment ---------- */
@@ -3277,6 +3521,7 @@ import { DESTS as SHERPA_DESTS, planFor as sherpaPlanFor, mountMediaAsk } from '
       else if (/size-impossible/.test(message)) showErr('Can’t get it that small', 'Even at the lowest quality and a much smaller size it’s still over the limit. Try a bigger limit, or crop the picture first.');
       else if (/join-one/.test(message)) showErr('Choose at least two videos', 'Click “Change file” and pick all the clips you want to join at once.');
       else if (/need-video-music/.test(message)) showErr('Choose a video and a song', 'Click “Change file” and pick one video plus one MP3, M4A or WAV file together.');
+      else if (/slides-few/.test(message)) showErr('Choose at least two photos', 'Click “Change file” and pick all the photos (and a song, if you like) at once.');
       else if (/nothing-to-do/.test(message)) showErr('Pick a change first', 'Choose a turn, a flip or a crop shape, then try again.');
       else if (/need-video-subs/.test(message)) showErr('Choose a video and a subtitle file', 'Click “Change file” and pick one video plus one .srt or .vtt file together.');
       else if (/no-subs/.test(message)) showErr('No subtitles found in that file', 'Check it’s an SRT or VTT file with times like 00:00:01,000 --> 00:00:03,000.');
@@ -3290,6 +3535,7 @@ import { DESTS as SHERPA_DESTS, planFor as sherpaPlanFor, mountMediaAsk } from '
       else if (/empty-output|encode|decode/.test(message)) showErr("Couldn't process this file", 'It may be in a format the browser cannot read. Try a standard JPG, PNG, WebP, MP4, or MOV.');
       else if (current.engine === 'background' || /load|core|fetch|network|import/i.test(message)) showErr("Couldn't load the processing engine", 'The first run needs an internet connection to download the engine or model. Check your connection and try again.');
       else showErr('Something went wrong', 'The file may be unsupported or too large for this browser. <span style="opacity:.65">(Detail: ' + message.slice(0,140).replace(/[<>]/g,'') + ')</span>');
+      attachHelp(message);
       show('s-ready');
     } finally { stopWorking(); }
   });
@@ -3494,7 +3740,7 @@ import { DESTS as SHERPA_DESTS, planFor as sherpaPlanFor, mountMediaAsk } from '
   /* ---------- next steps after a result ---------- */
   const NEXT_STEPS = {
     audio: [['audio-cut','Cut or convert it'],['ringtone','Make a ringtone'],['audiogram','Make an audiogram video'],['audio-denoise','Reduce background noise'],['audio-level','Even out the volume']],
-    image: [['blur-faces','Blur faces & plates'],['image-text','Add text'],['image-collage','Make a collage'],['strip-metadata','Remove location & camera data'],['image-to-size','Compress to a size'],['image-resize','Resize it for a site'],['image-watermark','Add a watermark'],['image-convert','Change the format'],['palette','Get its colour palette'],['image-pdf','Turn it into a PDF']],
+    image: [['blur-faces','Blur faces & plates'],['image-text','Add text'],['image-collage','Make a collage'],['strip-metadata','Remove location & camera data'],['image-to-size','Compress to a size'],['image-resize','Resize it for a site'],['image-watermark','Add a watermark'],['image-convert','Change the format'],['palette','Get its colour palette'],['image-pdf','Turn it into a PDF'],['video-slideshow','Make a slideshow video']],
     video: [['video-captions','Add captions'],['video-music','Add music'],['video-vertical','Make it 9:16 for Reels'],['audio-denoise','Reduce background noise'],['video-compress','Compress it'],['video-rotate','Rotate or crop it'],['video-frames','Save a frame as a picture'],['video-trim','Trim it'],['audio-level','Even out the volume'],['video-gif','Make a GIF'],['video-mute','Remove the sound'],['strip-metadata','Remove location data']],
   };
   function renderNextSteps(outputs) {
@@ -3506,7 +3752,8 @@ import { DESTS as SHERPA_DESTS, planFor as sherpaPlanFor, mountMediaAsk } from '
     const isGif = outputs.every(o => /gif/.test(o.blob.type));
     const list = isGif ? [] : (NEXT_STEPS[kind] || []).filter(([id]) => id !== currentId && TOOLS[id] && TOOL_PATHS[id] && (outputs.length === 1 || TOOLS[id].batch)).slice(0, 4);
     let html = list.length ? `<div class="next-steps"><p class="plabel">Keep going with ${outputs.length > 1 ? 'these files' : 'this file'}</p><div class="next-grid">${list.map(([id, label]) => `<button type="button" class="next-btn" data-next="${id}">${label} <span aria-hidden="true">→</span></button>`).join('')}</div></div>` : '';
-    if (kind === 'image') html += `<p class="suite-link">Putting photos into a document? <a href="https://pdf.inkwelltools.com/?utm_source=inkwelltools&amp;utm_medium=media&amp;utm_campaign=next-step" target="_blank" rel="noopener">Inkwell PDF</a> turns images into a PDF, merges files and collects e-signatures.</p>`;
+    if (kind === 'image' && currentId === 'sign-clean') html += `<p class="suite-link">Signing a PDF? <a href="https://pdf.inkwelltools.com/?utm_source=inkwelltools&amp;utm_medium=media&amp;utm_campaign=signature" target="_blank" rel="noopener">Inkwell PDF</a> Quick Sign places this signature on any page, and Inkwell Sign sends a document for someone else to sign (Pro plan).</p>`;
+    else if (kind === 'image') html += `<p class="suite-link">Putting photos into a document? <a href="https://pdf.inkwelltools.com/?utm_source=inkwelltools&amp;utm_medium=media&amp;utm_campaign=next-step" target="_blank" rel="noopener">Inkwell PDF</a> turns images into a PDF, merges files and collects e-signatures.</p>`;
     if (kind === 'application' && outputs.every(o => /pdf/.test(o.blob.type))) html += `<p class="suite-link">Next: <a href="https://pdf.inkwelltools.com/?utm_source=inkwelltools&amp;utm_medium=media&amp;utm_campaign=images-to-pdf" target="_blank" rel="noopener">Inkwell PDF</a> merges it with other PDFs, compresses it and collects e-signatures. Merge and compress are free.</p>`;
     if (kind === 'video') html += `<p class="suite-link">Posting it somewhere? <a href="https://blot.inkwelltools.com/?utm_source=inkwelltools&amp;utm_medium=media&amp;utm_campaign=next-step" target="_blank" rel="noopener">Inkwell Blot</a> makes a short link and QR code for wherever you share it, free.</p>`;
     slot.innerHTML = html;
@@ -3661,7 +3908,9 @@ import { DESTS as SHERPA_DESTS, planFor as sherpaPlanFor, mountMediaAsk } from '
       if ((e.target.closest && (e.target.closest('#drop') || e.target.closest('#ck-drop')))) return; // the drop zones handle their own
       const t = target(); if (!t) return;
       e.preventDefault();
-      const files = [...e.dataTransfer.files];
+      const dt = e.dataTransfer, multi = t === 'tool' && current && (current.batch || current.combine);
+      if (multi && window.InkwellPlus && window.InkwellPlus.filesFromDrop && [...(dt.items || [])].some((it) => it.webkitGetAsEntry && it.webkitGetAsEntry() && it.webkitGetAsEntry().isDirectory)) { window.InkwellPlus.filesFromDrop(dt, current.accept).then((fs) => { if (fs.length) handleFiles(fs); }); return; }
+      const files = [...dt.files];
       if (t === 'tool') handleFiles(files.filter(acceptsFile).length ? files.filter(acceptsFile) : files); else startCheckup(files);
     });
   })();
@@ -3674,19 +3923,20 @@ import { DESTS as SHERPA_DESTS, planFor as sherpaPlanFor, mountMediaAsk } from '
 
   /* ---------- round 15: files shared from the phone's share sheet ---------- */
   const SHARE_TOOLS = {
-    image: [['image-compress','Compress'],['image-resize','Resize'],['image-upscale','Make it bigger (AI)'],['image-ocr','Copy the text in it'],['image-text','Add text'],['remove-background','Remove the background'],['blur-faces','Blur faces & plates'],['strip-metadata','Remove location data'],['image-collage','Make a collage'],['image-pdf','Turn into a PDF'],['image-convert','Change the format']],
+    image: [['image-compress','Compress'],['image-resize','Resize'],['image-upscale','Make it bigger (AI)'],['image-ocr','Copy the text in it'],['image-text','Add text'],['remove-background','Remove the background'],['blur-faces','Blur faces & plates'],['strip-metadata','Remove location data'],['image-collage','Make a collage'],['video-slideshow','Make a slideshow video'],['image-pdf','Turn into a PDF'],['sign-clean','Make a see-through signature'],['image-convert','Change the format']],
     video: [['video-compress','Compress'],['video-trim','Trim'],['video-captions','Add captions'],['video-vertical','Make it 9:16 for Reels'],['video-gif','Make a GIF'],['video-music','Add music'],['video-rotate','Rotate or crop'],['extract-audio','Save the sound as MP3'],['video-mute','Remove the sound'],['strip-metadata','Remove location data']],
     audio: [['ringtone','Make a ringtone'],['audiogram','Make an audiogram video'],['audio-denoise','Reduce background noise'],['audio-level','Even out the volume']],
   };
-  async function showSharedFiles() {
+  async function showSharedFiles(how) {
     const files = await takeHandoff();
     history.replaceState(null, '', location.pathname);
     if (!files.length) return;
     const kinds = new Set(files.map((f) => isVideoFile(f) ? 'video' : (f.type || '').split('/')[0]));
     const kind = kinds.size === 1 ? [...kinds][0] : '';
     const list = (SHARE_TOOLS[kind] || []).filter(([id]) => TOOLS[id] && TOOL_PATHS[id] && (files.length === 1 || TOOLS[id].batch || TOOLS[id].combine));
-    const box = document.createElement('section'); box.className = 'shared-box'; box.setAttribute('aria-live', 'polite');
-    box.innerHTML = `<h2>${files.length === 1 ? 'You shared 1 file' : `You shared ${files.length} files`}</h2><p>${files.slice(0, 4).map((f) => escapeHtml(f.name)).join(', ')}${files.length > 4 ? '…' : ''}. What would you like to do?</p>
+    const box = document.createElement('section'); box.className = 'shared-box'; box.id = 'shared-box'; box.setAttribute('aria-live', 'polite');
+    const verb = how === 'opened' ? 'opened' : 'shared';
+    box.innerHTML = `<h2>${files.length === 1 ? `You ${verb} 1 file` : `You ${verb} ${files.length} files`}</h2><p>${files.slice(0, 4).map((f) => escapeHtml(f.name)).join(', ')}${files.length > 4 ? '…' : ''}. What would you like to do?</p>
       <div class="next-grid">${list.map(([id, label]) => `<button type="button" class="next-btn" data-share="${id}">${label} <span aria-hidden="true">→</span></button>`).join('')}${kind !== 'audio' ? `<button type="button" class="next-btn" data-share="check">Check what it gives away <span aria-hidden="true">→</span></button>` : ''}</div>`;
     const hub = $('hub'); hub.insertBefore(box, hub.firstChild);
     box.querySelectorAll('[data-share]').forEach((b) => b.addEventListener('click', async () => {
@@ -3738,6 +3988,16 @@ import { DESTS as SHERPA_DESTS, planFor as sherpaPlanFor, mountMediaAsk } from '
     const qs = new URLSearchParams(location.search);
     if (qs.has('recipe') && RECIPES[qs.get('recipe')]) openRecipe(qs.get('recipe'));
     else if (qs.has('shared')) showSharedFiles();
+    else if (qs.has('opened') && 'launchQueue' in window) {
+      history.replaceState(null, '', location.pathname);
+      window.launchQueue.setConsumer(async (params) => {
+        if (!params || !params.files || !params.files.length) return;
+        const files = (await Promise.all(params.files.map((h) => h.getFile().catch(() => null)))).filter(Boolean);
+        if (!files.length) return;
+        try { await putHandoff(files); } catch (_) { return; }
+        $('shared-box')?.remove(); showSharedFiles('opened');
+      });
+    }
     else if (qs.has('sherpa')) {
       history.replaceState(null, '', location.pathname + '#checkup');
       takeHandoff().then(files => { $('checkup').scrollIntoView({ behavior: 'smooth' }); if (files.length) startCheckup(files); });

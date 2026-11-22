@@ -1,7 +1,8 @@
-/* Inkwell Plus (round 17): shared extras for the free tools on inkwelltools.com.
+/* Inkwell Plus (round 17, extended round 22): shared extras for the free tools on inkwelltools.com.
  *  - Ctrl+K / ⌘K "jump to any tool" palette (uses /tool-search-index.js)
  *  - "Pick up where you left off": recent results kept in this browser (IndexedDB) for 24 hours
  *  - "Files uploaded: none" meter: counts what the page actually sends out
+ *  - round 22: help + "Report this problem" under errors, save results to a folder, folder input, engine warm-up
  * Plain script, no dependencies. Load it before the page's own scripts so the meter sees every request.
  * Options: set window.INKWELL_PLUS = { hotkey:false, indexUrl:'/tool-search-index.js' } before loading. */
 (function () {
@@ -87,6 +88,28 @@
 .ikp-fb-done{margin:8px 0 0;font-size:13px;color:#cca24e}
 .ikp-fb-done:empty{display:none}
 @media (max-width:640px){.ikp-fb{right:12px;left:12px;width:auto;bottom:calc(84px + env(safe-area-inset-bottom,0px))}}
+.ikp-help{margin-top:10px;padding-top:10px;border-top:1px solid rgba(127,127,127,.25);font-size:13.5px;line-height:1.5;text-align:left}
+.ikp-help b.ikp-help-h{display:block;font-weight:600;margin-bottom:4px}
+.ikp-help ul{margin:0 0 8px;padding-left:18px}
+.ikp-help li{margin:2px 0}
+.ikp-help-btn{font:inherit;font-size:13px;color:inherit;background:none;border:1px solid currentColor;border-radius:999px;padding:4px 12px;cursor:pointer;opacity:.9}
+.ikp-help-btn:hover,.ikp-help-btn:focus-visible{opacity:1;outline:2px solid #cca24e;outline-offset:2px}
+.ikp-help-form{margin-top:8px}
+.ikp-help-form[hidden]{display:none}
+.ikp-help-form textarea{width:100%;box-sizing:border-box;min-height:58px;resize:vertical;background:rgba(127,127,127,.08);color:inherit;border:1px solid rgba(127,127,127,.4);border-radius:8px;padding:7px 9px;font:inherit;font-size:13.5px}
+.ikp-help-form textarea:focus{outline:2px solid #cca24e;outline-offset:1px}
+.ikp-help-row{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin-top:6px}
+.ikp-help-note{font-size:12px;opacity:.8;flex:1 1 200px}
+.ikp-help-done{margin:6px 0 0;font-weight:600}
+.ikp-help-done:empty{display:none}
+.ikp-warm{display:inline-flex;align-items:center;gap:7px;font-size:12.5px;opacity:.85;margin:8px 0 0}
+.ikp-warm .ikp-dot{width:7px;height:7px;border-radius:50%;background:#cca24e;box-shadow:0 0 0 3px rgba(204,162,78,.2)}
+.ikp-warm.is-ready .ikp-dot{background:#7bb98a;box-shadow:0 0 0 3px rgba(123,185,138,.2)}
+.ikp-warm:not(.is-ready) .ikp-dot{animation:ikp-pulse 1.2s ease-in-out infinite}
+@keyframes ikp-pulse{50%{opacity:.35}}
+@media (prefers-reduced-motion:reduce){.ikp-warm .ikp-dot{animation:none!important}}
+.ikp-folder{font:inherit;font-size:13px;color:inherit;background:none;border:0;padding:0;text-decoration:underline;cursor:pointer}
+.ikp-folder:hover,.ikp-folder:focus-visible{opacity:1;outline:none;color:#cca24e}
 .ikp-sr{position:absolute!important;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 `;
   function injectCss() { if (document.getElementById('ikp-css') || document.querySelector('link[href*="inkwell-plus.css"]')) return; /* strict-CSP pages link the .css file instead */ const s = document.createElement('style'); s.id = 'ikp-css'; s.textContent = css; (document.head || document.documentElement).appendChild(s); }
@@ -337,6 +360,132 @@
     recentMounts.add(draw); draw();
   }
 
+
+  /* ---------------- round 22: when something goes wrong ----------------
+     problemHelp(el, {app, tool, title, detail}) adds a few plain next steps and a
+     "Report this problem" button under an error. The report goes to the same Netlify form as
+     the feedback card (form "feedback", kind=problem) and holds the error text, the page and the
+     browser name. Never the file. */
+  function browserInfo() {
+    const ua = navigator.userAgent || '';
+    const m = (re) => { const x = re.exec(ua); return x ? x[1] : ''; };
+    let b = 'Browser';
+    if (/Edg\//.test(ua)) b = 'Edge ' + m(/Edg\/(\d+)/);
+    else if (/OPR\//.test(ua)) b = 'Opera ' + m(/OPR\/(\d+)/);
+    else if (/Firefox\//.test(ua)) b = 'Firefox ' + m(/Firefox\/(\d+)/);
+    else if (/CriOS\//.test(ua)) b = 'Chrome (iOS) ' + m(/CriOS\/(\d+)/);
+    else if (/Chrome\//.test(ua)) b = 'Chrome ' + m(/Chrome\/(\d+)/);
+    else if (/Safari\//.test(ua)) b = 'Safari ' + m(/Version\/(\d+(?:\.\d+)?)/);
+    const os = /iPhone|iPad|iPod/.test(ua) ? 'iOS' : /Android/.test(ua) ? 'Android' : /Mac OS X/.test(ua) ? 'macOS' : /Windows/.test(ua) ? 'Windows' : /CrOS/.test(ua) ? 'ChromeOS' : /Linux/.test(ua) ? 'Linux' : 'other';
+    const phone = /Mobi|Android|iPhone|iPod/.test(ua) || (window.matchMedia && matchMedia('(max-width: 640px)').matches);
+    return { b, os, phone, safari: /Safari\//.test(ua) && !/Chrome|CriOS|Edg|OPR|Firefox/.test(ua), mem: navigator.deviceMemory || 0, line: `${b} · ${os}${phone ? ' · phone' : ''}${navigator.deviceMemory ? ' · ' + navigator.deviceMemory + ' GB' : ''}${navigator.onLine === false ? ' · offline' : ''}` };
+  }
+  const reported = new Set();
+  function problemHelp(el, info) {
+    if (!el) return;
+    info = info || {};
+    injectCss();
+    const old = el.querySelector('.ikp-help'); if (old) old.remove();
+    const es = /^es/i.test(document.documentElement.lang || '');
+    const B = browserInfo();
+    const L = es ? { h: 'Para intentarlo de nuevo', reload: 'Vuelve a cargar la página e inténtalo una vez más.', off: 'No tienes conexión. La primera vez, algunas herramientas necesitan internet para descargar su motor.', phone: 'Los teléfonos dan menos memoria al navegador. Prueba con un archivo más pequeño o en una computadora.', safari: 'Si sigue fallando, Chrome o Edge suelen manejar mejor los trabajos grandes.', other: 'Prueba con otro navegador (Chrome, Edge o Firefox).', btn: 'Reportar este problema', ph: '¿Qué intentabas hacer? (opcional)', send: 'Enviar reporte', note: 'Se envía el mensaje de error, esta página y el nombre de tu navegador. Nunca tu archivo.', done: 'Gracias. Lo revisaremos.', again: 'Ya enviaste un reporte de esto.' }
+      : { h: 'To try again', reload: 'Reload the page and try once more.', off: 'You’re offline. The first time, some tools need a connection to download their engine.', phone: 'Phones give a browser less memory. Try a smaller or shorter file, or use a computer.', safari: 'If it keeps failing, Chrome or Edge usually handle big jobs better.', other: 'Try another browser (Chrome, Edge or Firefox).', btn: 'Report this problem', ph: 'What were you trying to do? (optional)', send: 'Send report', note: 'Sends the error message, this page and your browser name. Never your file.', done: 'Thanks. We’ll look into it.', again: 'You already reported this one.' };
+    const tips = (info.tips || []).slice();
+    if (navigator.onLine === false) tips.push(L.off);
+    if (B.phone && info.heavy !== false) tips.push(L.phone);
+    if (B.safari && info.heavy) tips.push(L.safari);
+    tips.push(L.reload);
+    if (!B.safari || !info.heavy) tips.push(L.other);
+    const key = (info.app || '') + '|' + (info.tool || '') + '|' + (info.title || '');
+    const box = document.createElement('div');
+    box.className = 'ikp-help';
+    box.innerHTML = `<b class="ikp-help-h">${L.h}</b><ul>${tips.slice(0, 4).map((t) => `<li>${esc(t)}</li>`).join('')}</ul>
+      <button type="button" class="ikp-help-btn">${L.btn}</button>
+      <div class="ikp-help-form" hidden><label class="ikp-sr" for="ikp-help-c">${L.ph}</label><textarea id="ikp-help-c" maxlength="600" placeholder="${esc(L.ph)}"></textarea>
+        <div class="ikp-help-row"><button type="button" class="ikp-help-btn ikp-help-send">${L.send}</button><span class="ikp-help-note">${L.note}</span></div></div>
+      <p class="ikp-help-done" role="status" aria-live="polite"></p>`;
+    el.appendChild(box);
+    const done = box.querySelector('.ikp-help-done');
+    box.querySelector('.ikp-help-btn').addEventListener('click', (e) => {
+      if (reported.has(key)) { done.textContent = L.again; e.target.remove(); return; }
+      e.target.remove(); box.querySelector('.ikp-help-form').hidden = false; box.querySelector('textarea').focus();
+    });
+    box.querySelector('.ikp-help-send').addEventListener('click', () => {
+      reported.add(key);
+      const note = box.querySelector('textarea').value.trim().slice(0, 600);
+      const detail = String(info.detail || '').replace(/\s+/g, ' ').slice(0, 400);
+      const comment = `[problem] ${info.title || 'Error'}${detail ? ' — ' + detail : ''} | ${B.line}${note ? ' | user: ' + note : ''}`;
+      postFeedback({ kind: 'problem', vote: '', comment, app: info.app || 'Inkwell', tool: info.tool || '', page: location.pathname });
+      box.querySelector('.ikp-help-form').hidden = true;
+      done.textContent = L.done;
+    });
+    return box;
+  }
+
+  /* ---------------- round 22: folders in and out ----------------
+     saveToFolder(files): writes each {name, blob} into a folder the visitor picks (Chrome and Edge
+     on computers). Other browsers keep the ZIP. Folder input works in every current browser. */
+  const canSaveToFolder = () => typeof window.showDirectoryPicker === 'function' && window.isSecureContext && window.self === window.top && !/Mobi|Android/.test(navigator.userAgent);
+  async function saveToFolder(files) {
+    const dir = await window.showDirectoryPicker({ id: 'inkwell-results', mode: 'readwrite', startIn: 'downloads' });
+    let n = 0;
+    for (const f of files) {
+      const base = String(f.name || 'file').replace(/[\\/:*?"<>|]+/g, '-');
+      let name = base, i = 2;
+      for (;;) { try { await dir.getFileHandle(name); name = base.replace(/(\.[^.]+)?$/, `-${i++}$1`); } catch (_) { break; } }
+      const h = await dir.getFileHandle(name, { create: true });
+      const w = await h.createWritable(); await w.write(f.blob); await w.close(); n++;
+    }
+    return { count: n, folder: dir.name };
+  }
+  function acceptsFile(file, accept) {
+    if (!accept) return true;
+    const name = (file.name || '').toLowerCase(), type = (file.type || '').toLowerCase();
+    if (name.startsWith('.') || name === 'thumbs.db' || name === 'desktop.ini') return false;
+    return accept.split(',').map((a) => a.trim().toLowerCase()).filter(Boolean).some((a) => a.startsWith('.') ? name.endsWith(a) : a.endsWith('/*') ? type.startsWith(a.slice(0, -1)) : type === a);
+  }
+  async function filesFromDrop(dt, accept) {
+    const items = Array.from((dt && dt.items) || []);
+    const entries = items.map((it) => it.webkitGetAsEntry && it.webkitGetAsEntry()).filter(Boolean);
+    if (!entries.some((e) => e.isDirectory)) return Array.from((dt && dt.files) || []);
+    const out = [];
+    const walk = async (entry, depth) => {
+      if (out.length >= 500) return;
+      if (entry.isFile) { const f = await new Promise((res) => entry.file(res, () => res(null))); if (f && acceptsFile(f, accept)) out.push(f); return; }
+      if (!entry.isDirectory || depth > 4) return;
+      const reader = entry.createReader();
+      for (;;) { const batch = await new Promise((res) => reader.readEntries(res, () => res([]))); if (!batch.length) break; for (const e of batch) await walk(e, depth + 1); }
+    };
+    for (const e of entries) await walk(e, 0);
+    return out.sort((a, b) => (a.webkitRelativePath || a.name).localeCompare(b.webkitRelativePath || b.name, undefined, { numeric: true }));
+  }
+  function pickFolder(accept) {
+    return new Promise((resolve) => {
+      const inp = document.createElement('input'); inp.type = 'file'; inp.webkitdirectory = true; inp.multiple = true; inp.hidden = true;
+      document.body.appendChild(inp);
+      inp.addEventListener('change', () => { const fs = Array.from(inp.files || []).filter((f) => acceptsFile(f, accept)).sort((a, b) => (a.webkitRelativePath || a.name).localeCompare(b.webkitRelativePath || b.name, undefined, { numeric: true })); inp.remove(); resolve(fs); });
+      inp.click();
+    });
+  }
+  const canPickFolder = () => { const i = document.createElement('input'); return 'webkitdirectory' in i && !/iPhone|iPad|iPod|Android/.test(navigator.userAgent); };
+
+  /* ---------------- round 22: get an engine ready while the visitor sets options ----------------
+     warmChip(el, loader, {label, ready}) shows a small "Getting … ready" line and calls loader().
+     Skipped when the browser asks to save data. */
+  function warmChip(el, loader, opts) {
+    opts = opts || {};
+    if (!el || (navigator.connection && navigator.connection.saveData)) return null;
+    injectCss();
+    let chip = el.querySelector('.ikp-warm');
+    if (!chip) { chip = document.createElement('p'); chip.className = 'ikp-warm'; chip.setAttribute('role', 'status'); el.appendChild(chip); }
+    const es = /^es/i.test(document.documentElement.lang || '');
+    const set = (ready) => { chip.classList.toggle('is-ready', ready); chip.innerHTML = `<span class="ikp-dot" aria-hidden="true"></span>${esc(ready ? (opts.ready || (es ? 'Listo para empezar' : 'Ready to go')) : (opts.label || (es ? 'Preparando el motor…' : 'Getting the engine ready…')))}`; };
+    set(!!opts.already);
+    if (opts.already) return chip;
+    Promise.resolve().then(loader).then(() => set(true), () => chip.remove());
+    return chip;
+  }
+
   /* ---------------- 3. the Ctrl+K palette ---------------- */
   let tools = null, loading = null;
   function loadIndex() {
@@ -443,5 +592,5 @@
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', autoMount); else autoMount();
 
-  window.InkwellPlus = { recordJob, askFeedback: (job) => showFeedback(job || {}, ((job && job.app) || '') + '|' + ((job && job.tool) || '')), listJobs, clearJobs, mountRecent, mountMeter, mountTrigger, openPalette, closePalette, sent, _search: (q) => loadIndex().then(() => search(q)) };
+  window.InkwellPlus = { recordJob, askFeedback: (job) => showFeedback(job || {}, ((job && job.app) || '') + '|' + ((job && job.tool) || '')), listJobs, clearJobs, mountRecent, mountMeter, mountTrigger, openPalette, closePalette, sent, problemHelp, browserInfo, canSaveToFolder, saveToFolder, filesFromDrop, pickFolder, canPickFolder, acceptsFile, warmChip, _search: (q) => loadIndex().then(() => search(q)) };
 })();
