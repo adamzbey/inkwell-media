@@ -149,6 +149,8 @@
   .navlinks a:hover, .navlink-btn:hover { color:var(--paper); background:var(--ink-2); }
   .navlink-btn { color:var(--brass); }
   @media (max-width:560px){ .navlinks a, .navlink-btn { padding:6px 8px; font-size:13px; } }
+  /* phones: links always get their own row, so the late brand font can't push them down (layout shift) */
+  @media (max-width:600px){ .navlinks { flex-basis:100%; min-height:32px; } }
 
   /* progress: indeterminate bar + elapsed timer */
   .track.indet { overflow:hidden; }
