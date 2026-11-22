@@ -42,7 +42,7 @@ export const CATALOG = {
   '/trim-video/': 'Trim a video to a shorter clip', '/join-videos/': 'Join several videos into one',
   '/resize-video-for-reels/': 'Make a video vertical 9:16 for Reels, TikTok and Shorts',
   '/auto-captions/': 'Auto captions as an SRT file or burned in', '/tiktok-captions/': 'Burn big bold captions into a vertical video',
-  '/add-subtitles-to-video/': 'Burn an existing SRT subtitle file into a video', '/mute-video/': 'Remove the sound from a video',
+  '/add-subtitles-to-video/': 'Burn an existing SRT subtitle file into a video', '/mute-video/': 'Remove the sound from a video', '/images-to-pdf/': 'Turn photos or scans into one PDF', '/blur-image/': 'Hide names, numbers or faces in a screenshot or photo', '/add-music-to-video/': 'Put a song or voice-over on a video', '/video-to-jpg/': 'Save a still or thumbnail from a video', '/rotate-video/': 'Rotate, mirror or crop a video',
   '/change-video-speed/': 'Speed up or slow down a video', '/video-to-gif/': 'Turn a short video into a GIF', '/gif-to-mp4/': 'Convert a GIF to MP4',
   '/extract-audio/': 'Save the sound of a video as MP3', '/even-out-audio-volume/': 'Even out the volume of a recording',
   '/remove-background-noise/': 'Remove background noise from a recording', '/ringtone-maker/': 'Make a ringtone from audio',

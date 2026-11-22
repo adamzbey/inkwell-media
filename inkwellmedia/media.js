@@ -776,22 +776,23 @@ import { DESTS as SHERPA_DESTS, planFor as sherpaPlanFor, mountMediaAsk } from '
   }
 
   let blurState = null;
-  async function setupBlurEditor(host, file) {
-    host.innerHTML = `<p class="note-soft blur-status" id="blur-status" style="text-align:left">Looking for faces…</p>
+  async function setupBlurEditor(host, file, opt = {}) {
+    const faces = opt.faces !== false, style0 = opt.style || 'blur';
+    host.innerHTML = `<p class="note-soft blur-status" id="blur-status" style="text-align:left">${faces ? 'Looking for faces…' : 'Drag across what you want hidden: a name, an address, an account number, a face.'}</p>
       <div class="crop-editor"><canvas id="blur-canvas" aria-label="Photo preview. Drag to add an area to cover; tap a box to remove it."></canvas></div>
-      <p class="note-soft crop-help">Drag across anything else you want hidden, like a license plate, a house number or a name tag. Tap a box to remove it.</p>
+      <p class="note-soft crop-help">${faces ? 'Drag across anything else you want hidden, like a license plate, a house number or a name tag.' : 'Drag across each part to hide. For text, Solid block is safest: blurred or pixelated small text can sometimes be read.'} Tap a box to remove it.</p>
       <div class="transform-controls" role="group" aria-label="How to hide">
-        <button type="button" class="transform-btn" data-style="blur" aria-pressed="true">Blur</button>
-        <button type="button" class="transform-btn" data-style="pixel" aria-pressed="false">Pixelate</button>
-        <button type="button" class="transform-btn" data-style="block" aria-pressed="false">Solid block</button>
+        <button type="button" class="transform-btn" data-style="blur" aria-pressed="${style0 === 'blur'}">Blur</button>
+        <button type="button" class="transform-btn" data-style="pixel" aria-pressed="${style0 === 'pixel'}">Pixelate</button>
+        <button type="button" class="transform-btn" data-style="block" aria-pressed="${style0 === 'block'}">Solid block</button>
         <button type="button" class="transform-btn" id="blur-clear">Clear all boxes</button>
       </div>
-      <div class="field" id="blur-strength-field"><label for="blur-strength">Strength <span id="blur-strength-value">7</span></label><input type="range" id="blur-strength" min="1" max="10" value="7" /></div>`;
+      <div class="field${style0 === 'block' ? ' hidden' : ''}" id="blur-strength-field"><label for="blur-strength">Strength <span id="blur-strength-value">7</span></label><input type="range" id="blur-strength" min="1" max="10" value="7" /></div>`;
     const image = await loadImage(file);
     const canvas = $('blur-canvas');
     const scale = Math.min(1, 560 / image.width, 420 / image.height);
     canvas.width = Math.max(1, Math.round(image.width * scale)); canvas.height = Math.max(1, Math.round(image.height * scale));
-    blurState = { image, canvas, scale, boxes: [], style: 'blur', strength: 7, drag: null };
+    blurState = { image, canvas, scale, boxes: [], style: style0, strength: 7, drag: null };
     const draw = () => {
       const ctx = canvas.getContext('2d');
       ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -830,6 +831,7 @@ import { DESTS as SHERPA_DESTS, planFor as sherpaPlanFor, mountMediaAsk } from '
     $('blur-strength').addEventListener('input', () => { blurState.strength = +$('blur-strength').value; $('blur-strength-value').textContent = $('blur-strength').value; draw(); });
     $('blur-clear').addEventListener('click', () => { blurState.boxes = []; status('Cleared. Drag across what you want hidden.'); draw(); });
     draw();
+    if (!faces) { setTimeout(() => { $('go').disabled = true; }, 0); return; }
     try {
       const faces = await findFaces(image);
       if (blurState && blurState.image === image) {
@@ -852,6 +854,82 @@ import { DESTS as SHERPA_DESTS, planFor as sherpaPlanFor, mountMediaAsk } from '
     if (typeof image.close === 'function') image.close();
     const out = isHeicFile(file) ? { type: 'image/jpeg', quality: 0.92 } : sameTypeOutput(file);
     return { blob: await encodeCanvas(c, out.type, out.quality), type: out.type, count: blurState.boxes.length };
+  }
+
+
+
+
+  /* ---------- round 21: frames from a video (the browser's own player; ffmpeg if it can't play the format) ---------- */
+  async function grabFrames(file, times, mime, png) {
+    const url = URL.createObjectURL(file);
+    try {
+      const v = document.createElement('video'); v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = url;
+      await new Promise((res, rej) => { v.onloadeddata = res; v.onerror = () => rej(new Error('no-play')); setTimeout(() => rej(new Error('no-play')), 15000); });
+      if (!v.videoWidth) throw new Error('no-play');
+      const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight; const ctx = c.getContext('2d');
+      const out = [];
+      for (let i = 0; i < times.length; i++) {
+        $('w-label').textContent = times.length > 1 ? `Saving picture ${i + 1} of ${times.length}…` : 'Saving the picture…';
+        setProgress(Math.round((i / times.length) * 100));
+        await new Promise((res) => { let t; const done = () => { clearTimeout(t); v.removeEventListener('seeked', done); res(); }; v.addEventListener('seeked', done); t = setTimeout(done, 5000); v.currentTime = Math.max(0, times[i] + 0.001); });
+        ctx.drawImage(v, 0, 0, c.width, c.height);
+        out.push(await canvasBlob(c, mime, png ? undefined : 0.92));
+      }
+      return out;
+    } catch (e) {
+      if (!/no-play/.test(String(e && e.message))) throw e;
+      const out = [];
+      for (const t of times) {
+        const b = await runFfmpeg(file, ['-frames:v', '1', '-c:v', 'png'], 'out.png', 'image/png', ['-ss', t.toFixed(3)]);
+        if (png) out.push(b); else { const img = await loadImage(b); const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; c.getContext('2d').drawImage(img, 0, 0); out.push(await canvasBlob(c, mime, 0.92)); }
+      }
+      return out;
+    } finally { URL.revokeObjectURL(url); }
+  }
+  /* ---------- round 21: images to PDF (a tiny PDF writer: each page is one JPEG) ---------- */
+  async function imagesToPdf(files, { size = 'fit', orient = 'auto', margin = 18, maxPx = 1800, quality = 0.85 }) {
+    const enc = new TextEncoder(), chunks = [], offsets = [];
+    let pos = 0;
+    const put = (x) => { const b = typeof x === 'string' ? enc.encode(x) : x; chunks.push(b); pos += b.length; };
+    const PAGE = { letter: [612, 792], a4: [595.28, 841.89] };
+    const pages = [];
+    for (let i = 0; i < files.length; i++) {
+      $('w-label').textContent = `Adding page ${i + 1} of ${files.length}…`;
+      setProgress(Math.round((i / files.length) * 90));
+      const img = await loadImage(files[i]);
+      const k = Math.min(1, maxPx / Math.max(img.width, img.height));
+      const w = Math.max(1, Math.round(img.width * k)), h = Math.max(1, Math.round(img.height * k));
+      const c = document.createElement('canvas'); c.width = w; c.height = h;
+      const ctx = c.getContext('2d'); ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, w, h); ctx.drawImage(img, 0, 0, w, h);
+      const iw = img.width, ih = img.height;
+      if (typeof img.close === 'function') img.close();
+      const jpg = new Uint8Array(await (await canvasBlob(c, 'image/jpeg', quality)).arrayBuffer());
+      let pw, ph;
+      if (size === 'fit') { const pt = Math.min(1, 1440 / Math.max(iw, ih)) * 0.75; pw = iw * pt + margin * 2; ph = ih * pt + margin * 2; }
+      else { [pw, ph] = PAGE[size] || PAGE.letter; const land = orient === 'landscape' || (orient === 'auto' && iw > ih); if (land) [pw, ph] = [ph, pw]; }
+      const aw = pw - margin * 2, ah = ph - margin * 2, sc = Math.min(aw / w, ah / h);
+      const dw = w * sc, dh = h * sc, dx = (pw - dw) / 2, dy = (ph - dh) / 2;
+      pages.push({ jpg, w, h, pw, ph, dx, dy, dw, dh });
+    }
+    const n = pages.length, num = (x) => (Math.round(x * 100) / 100).toString();
+    // object numbers: 1 catalog, 2 pages, then per page: page, content, image
+    put('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n');
+    const obj = (id, body) => { offsets[id] = pos; put(`${id} 0 obj\n`); for (const b of [].concat(body)) put(b); put('\nendobj\n'); };
+    obj(1, '<< /Type /Catalog /Pages 2 0 R >>');
+    obj(2, `<< /Type /Pages /Count ${n} /Kids [${pages.map((_, i) => `${3 + i * 3} 0 R`).join(' ')}] >>`);
+    pages.forEach((p, i) => {
+      const id = 3 + i * 3;
+      obj(id, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${num(p.pw)} ${num(p.ph)}] /Resources << /XObject << /Im${i} ${id + 2} 0 R >> /ProcSet [/PDF /ImageC] >> /Contents ${id + 1} 0 R >>`);
+      const cs = `q ${num(p.dw)} 0 0 ${num(p.dh)} ${num(p.dx)} ${num(p.dy)} cm /Im${i} Do Q`;
+      obj(id + 1, [`<< /Length ${cs.length} >>\nstream\n`, cs, '\nendstream']);
+      obj(id + 2, [`<< /Type /XObject /Subtype /Image /Width ${p.w} /Height ${p.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${p.jpg.length} >>\nstream\n`, p.jpg, '\nendstream']);
+    });
+    const total = 3 + n * 3, xref = pos;
+    let x = `xref\n0 ${total}\n0000000000 65535 f \n`;
+    for (let id = 1; id < total; id++) x += String(offsets[id]).padStart(10, '0') + ' 00000 n \n';
+    put(x + `trailer\n<< /Size ${total} /Root 1 0 R /Info << /Producer (Inkwell Media) >> >>\nstartxref\n${xref}\n%%EOF\n`);
+    setProgress(100);
+    return new Blob(chunks, { type: 'application/pdf' });
   }
 
   /* ---------- compress to a target file size ---------- */
@@ -1480,6 +1558,11 @@ import { DESTS as SHERPA_DESTS, planFor as sherpaPlanFor, mountMediaAsk } from '
     ocr: '<path d="M4 7V5a1 1 0 0 1 1-1h2M17 4h2a1 1 0 0 1 1 1v2M20 17v2a1 1 0 0 1-1 1h-2M7 20H5a1 1 0 0 1-1-1v-2"/><path d="M8 9h8M8 12h8M8 15h5"/>',
     upscale: '<rect x="3" y="11" width="10" height="10" rx="1.5"/><path d="M14 3h7v7M21 3l-8 8"/>',
     cut: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/><path d="M3 3l6 6"/>',
+    pdf: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M8.5 13h1.5a1.25 1.25 0 0 1 0 2.5H8.5V12M13 12v5M13 12h1.2a1.6 1.6 0 0 1 0 3.2H13"/>',
+    music: '<rect x="2" y="5" width="12" height="14" rx="2"/><path d="m14 10 3-2v8l-3-2"/><path d="M19 15V6l3-1"/><circle cx="18" cy="16" r="2"/>',
+    frames: '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="M2 8h20M2 16h20M6 4v4M10 4v4M14 4v4M18 4v4M6 16v4M10 16v4M14 16v4M18 16v4"/><circle cx="12" cy="12" r="1.5"/>',
+    rotvid: '<rect x="3" y="7" width="12" height="12" rx="2"/><path d="m15 11 5-3v10l-5-3"/><path d="M5 4a7 7 0 0 1 9-1"/><path d="M14 1v3h-3"/>',
+    redact: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9h10"/><rect x="7" y="12" width="8" height="3" fill="currentColor"/>',
     sparkle: '<path d="m12 3-1.4 3.6L7 8l3.6 1.4L12 13l1.4-3.6L17 8l-3.6-1.4z"/><path d="m5 14-.8 2.2L2 17l2.2.8L5 20l.8-2.2L8 17l-2.2-.8z"/><path d="m19 14-.8 2.2L16 17l2.2.8L19 20l.8-2.2L22 17l-2.2-.8z"/>',
   };
   const svg = (p, stroke='#cca24e') => `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="${stroke}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
@@ -1497,6 +1580,10 @@ import { DESTS as SHERPA_DESTS, planFor as sherpaPlanFor, mountMediaAsk } from '
   /* ---------- capacity limits (everything runs in-browser, so real memory limits apply) ---------- */
   const mbLabel = (mb) => mb >= 1024 ? (mb % 1024 === 0 ? (mb/1024)+' GB' : (mb/1024).toFixed(1)+' GB') : mb+' MB';
   const LIMITS_BY_ID = {
+    'video-music': { note:'The picture is copied without re-encoding, so long clips are quick.', softMB:200, hardMB:1024 },
+    'video-frames': { note:'Only the frames you pick are saved, so long videos are fine.', softMB:300, hardMB:1500 },
+    'video-rotate': { note:'The whole video is re-encoded; short clips work best. A desktop is recommended.', softMB:100, hardMB:400 },
+    'image-pdf': { note:'All the pictures are held in memory together, so very large scans may need a computer.', softMB:60, hardMB:250 },
     'video-gif': { note:'Keep clips to a few seconds — GIFs grow fast. A desktop is recommended.', softMB:60, hardMB:250 },
     'video-join': { note:'All the clips are held in memory at once, so keep the total under a few hundred MB. A desktop is recommended.', softMB:100, hardMB:300 },
     'image-collage': { note:'All the photos are held in memory together, so very large photos may need a computer.', softMB:40, hardMB:150 },
@@ -2632,6 +2719,143 @@ import { DESTS as SHERPA_DESTS, planFor as sherpaPlanFor, mountMediaAsk } from '
         return { blob:new Blob([data.buffer], { type:'video/mp4' }), name:audio.name.replace(/\.[^.]+$/,'') + '-audiogram.mp4', mime:'video/mp4', compare:false, note:`${W} × ${H}, ${len} seconds. Add captions with Auto captions if you want the words on screen too.` };
       },
     },
+    /* ---------- round 21 ---------- */
+    'image-pdf': {
+      group:'Images', engine:'canvas', combine:true, canGo:(fs) => fs.length >= 1, name:'Images to PDF', blurb:'Turn photos or scans into one PDF', icon:ICONS.pdf,
+      accept:'image/*,.heic,.heif', dropText:'Drop photos or scans, or click to choose', dropSub:'JPG, PNG, WebP or HEIC · pick several at once for a multi-page PDF',
+      options(host){
+        orderList(host, 'Page order', `<div class="field-row"><div class="field"><label for="ip-size">Page size</label><select id="ip-size"><option value="fit">Same as each picture</option><option value="letter">US Letter (8.5 × 11 in)</option><option value="a4">A4</option></select></div>
+          <div class="field"><label for="ip-orient">Direction</label><select id="ip-orient"><option value="auto">Match each picture</option><option value="portrait">Portrait</option><option value="landscape">Landscape</option></select></div></div>
+          <div class="field-row"><div class="field"><label for="ip-margin">Margin</label><select id="ip-margin"><option value="0">None</option><option value="18" selected>Small</option><option value="36">Medium</option></select></div>
+          <div class="field"><label for="ip-q">Quality</label><select id="ip-q"><option value="small">Smaller file (good for email)</option><option value="std" selected>Standard</option><option value="high">High (for printing)</option></select></div></div>
+          <p class="note-soft" style="text-align:left;margin:0 0 16px">Each picture becomes one page. Location and camera details are left out.</p>`);
+        const sync = () => { $('ip-orient').disabled = $('ip-size').value === 'fit'; }; $('ip-size').addEventListener('change', sync); sync();
+        setTimeout(() => { $('go').disabled = !selectedFiles.length; }, 0);
+      },
+      async runAll(files){
+        const use = files.slice(0, 200);
+        const q = { small:[1200, 0.72], std:[1800, 0.85], high:[2600, 0.92] }[$('ip-q').value] || [1800, 0.85];
+        const out = await imagesToPdf(use, { size:$('ip-size').value, orient:$('ip-orient').value, margin:+$('ip-margin').value, maxPx:q[0], quality:q[1] });
+        const base = use.length === 1 ? use[0].name.replace(/\.[^.]+$/,'') : `images-${use.length}-pages`;
+        return { blob:out, name:`${base}.pdf`, mime:'application/pdf', compare:false, note:`${use.length} page${use.length === 1 ? '' : 's'}${files.length > 200 ? ' (the first 200 pictures)' : ''}. Your pictures stayed on this device.` };
+      },
+    },
+    'image-redact': {
+      group:'Images', engine:'canvas', name:'Blur or hide part of a picture', blurb:'Cover names, numbers or anything private', icon:ICONS.redact,
+      accept:'image/*,.heic,.heif', dropText:'Drop a picture or screenshot, or click to choose', dropSub:'Drag across what you want hidden',
+      async options(host, file){ await setupBlurEditor(host, file, { faces:false, style:'block' }); },
+      async run(file){
+        const out = await blurImage(file);
+        return { blob:out.blob, name:file.name.replace(/\.[^.]+$/,'')+'-hidden.'+extFor(out.type), mime:out.type, compare:false, note:`${out.count} area${out.count === 1 ? '' : 's'} hidden. The picture was redrawn, so the covered parts can’t be uncovered, and location and camera details were removed too.` };
+      },
+    },
+    'video-music': {
+      group:'Video & audio', engine:'ffmpeg', combine:true, canGo:(fs) => fs.filter(isVideoFile).length === 1 && fs.filter((f) => isAudioFile(f) && !isVideoFile(f)).length === 1, name:'Add music to video', blurb:'Put a song or voice-over on a clip', icon:ICONS.music,
+      accept:'video/*,audio/*,.mp3,.m4a,.wav,.aac,.ogg,.flac', dropText:'Drop a video and a song, or click to choose', dropSub:'Pick both at once: MP4, MOV or WebM + MP3, M4A or WAV',
+      options(host){
+        const v = selectedFiles.filter(isVideoFile), a = selectedFiles.filter((f) => isAudioFile(f) && !isVideoFile(f));
+        const ok = v.length === 1 && a.length === 1;
+        host.innerHTML = (ok ? `<p class="note-soft" style="text-align:left;margin:0 0 12px">Video: <b>${escapeHtml(v[0].name)}</b><br>Music: <b>${escapeHtml(a[0].name)}</b></p>` : `<p class="err" style="margin:8px 0">Choose one video and one audio file together. Click “Change file” and pick both.</p>`)
+          + radios('mm', [
+            {v:'replace',n:'Replace the sound',d:'Only the music is heard',def:true},
+            {v:'mix',n:'Mix them',d:'Keep the original sound under the music'},
+          ])
+          + `<div class="field-row"><div class="field"><label for="mm-vol">Music volume</label><select id="mm-vol"><option value="1">Full</option><option value="0.7">A little quieter</option><option value="0.45" selected>Half</option><option value="0.25">Quiet, in the background</option></select></div>
+            <div class="field"><label for="mm-start">Start the music at (minutes:seconds)</label><input type="text" id="mm-start" value="0:00" inputmode="numeric"/></div></div>
+            <label class="opt-check"><input type="checkbox" id="mm-loop" checked/> Repeat the music if it’s shorter than the video</label>
+            <label class="opt-check"><input type="checkbox" id="mm-fade" checked/> Fade the music out at the end</label>
+            <p class="note-soft" style="text-align:left;margin:4px 0 16px">The picture is copied as it is, so this is quick. Use music you have the rights to; sites may mute videos with copyrighted songs.</p>`;
+        if (ok) { startPicker(host, a[0], 'mm-start'); $('sp-set').textContent = 'Start the music from where it’s playing now'; }
+        const sync = () => { $('mm-vol').value = getRadio('mm') === 'mix' ? ($('mm-vol').value === '1' ? '0.45' : $('mm-vol').value) : $('mm-vol').value; };
+        host.querySelectorAll('input[name="mm"]').forEach((r) => r.addEventListener('change', sync));
+        setTimeout(() => { $('go').disabled = !ok; }, 0);
+      },
+      async runAll(files){
+        const video = files.find(isVideoFile), music = files.find((f) => isAudioFile(f) && !isVideoFile(f));
+        if (!video || !music) throw new Error('need-video-music');
+        const start = parseTime($('mm-start').value); if (isNaN(start) || start < 0) throw new Error('clip-range');
+        const mix = getRadio('mm') === 'mix', vol = +$('mm-vol').value || 1, loop = $('mm-loop').checked, fade = $('mm-fade').checked;
+        const f = await ensureFfmpeg(() => { $('w-label').textContent = 'Loading the engine…'; $('w-note').textContent = 'Downloading the media engine for the first time (~30 MB). This only happens once.'; });
+        $('w-label').textContent = 'Reading your files…';
+        const vx = (video.name.split('.').pop() || 'mp4').toLowerCase().replace(/[^a-z0-9]/g, '') || 'mp4';
+        const ax = (music.name.split('.').pop() || 'mp3').toLowerCase().replace(/[^a-z0-9]/g, '') || 'mp3';
+        await f.writeFile('mv-in.' + vx, await fetchFile(video)); await f.writeFile('mm-in.' + ax, await fetchFile(music));
+        const info = await probeHasAudio(f, 'mv-in.' + vx);
+        let dur = await videoDuration(video).catch(() => 0);
+        if (!dur) dur = 600;
+        const mchain = [`volume=${vol}`, 'aresample=48000', 'aformat=channel_layouts=stereo'];
+        if (fade && dur > 3) mchain.push(`afade=t=out:st=${Math.max(0, dur - 2).toFixed(2)}:d=2`);
+        let graph = `[1:a]${mchain.join(',')}[m]`, amap = '[m]';
+        if (mix && info.audio) { graph += `;[0:a]aresample=48000,aformat=channel_layouts=stereo[o];[o][m]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[a]`; amap = '[a]'; }
+        const copy = /^(mp4|mov|m4v)$/.test(vx);
+        const vcodec = copy ? ['-c:v','copy'] : ['-c:v','libx264','-crf','21','-preset','veryfast','-pix_fmt','yuv420p'];
+        $('w-label').textContent = 'Adding the music…'; $('w-note').textContent = 'Working on your device.';
+        await f.exec(['-i','mv-in.' + vx, ...(loop ? ['-stream_loop','-1'] : []), '-ss', String(start), '-i','mm-in.' + ax, '-filter_complex', graph, '-map','0:v:0','-map', amap, '-map_metadata','-1', ...vcodec, '-c:a','aac','-b:a','192k','-t', dur.toFixed(3), '-movflags','+faststart','mv-out.mp4']);
+        const data = await f.readFile('mv-out.mp4');
+        for (const n of ['mv-in.' + vx, 'mm-in.' + ax, 'mv-out.mp4']) { try { await f.deleteFile(n); } catch (_) {} }
+        if (!(data && data.length > 1024)) throw new Error('empty-output');
+        return { blob:new Blob([data.buffer], { type:'video/mp4' }), name:video.name.replace(/\.[^.]+$/,'') + '-with-music.mp4', mime:'video/mp4', compare:false, note: mix && !info.audio ? 'This video had no sound of its own, so only the music is heard.' : (mix ? 'The music is mixed with the original sound.' : 'The original sound was replaced with the music.') };
+      },
+    },
+    'video-frames': {
+      group:'Video & audio', engine:'canvas', name:'Save frames from a video', blurb:'Grab a still or a thumbnail as a JPG', icon:ICONS.frames,
+      accept:'video/*', dropText:'Drop a video, or click to choose', dropSub:'MP4, MOV or WebM · pick the moment next',
+      options(host, file){
+        setupClipPicker(host, file, { extraHtml: radios('fr', [
+            {v:'one',n:'One picture',d:'The frame at the start time — use “Start here” to pick it',def:true},
+            {v:'every',n:'A picture every few seconds',d:'From the start to the end time, as a ZIP'},
+          ]) + `<div class="field-row"><div class="field"><label for="fr-gap">How often</label><select id="fr-gap"><option value="1">Every second</option><option value="2" selected>Every 2 seconds</option><option value="5">Every 5 seconds</option><option value="10">Every 10 seconds</option></select></div>
+            <div class="field"><label for="fr-fmt">Save as</label><select id="fr-fmt"><option value="jpg">JPG (smaller)</option><option value="png">PNG (exact)</option></select></div></div>` });
+        const sync = () => { $('fr-gap').disabled = getRadio('fr') !== 'every'; };
+        host.querySelectorAll('input[name="fr"]').forEach((r) => r.addEventListener('change', sync)); sync();
+        const v = $('clip-video'); if (v) v.addEventListener('loadedmetadata', () => { if (getRadio('fr') === 'one') { $('t-end').value = Math.min(parseFloat($('t-end').max || '0') || 1, 1).toFixed(1); $('t-end').dispatchEvent(new Event('input')); } });
+      },
+      async run(file){
+        const host = $('opts');
+        const dur = parseFloat(host.dataset.duration || '0');
+        const s = Math.max(0, Math.min(parseFloat($('t-start').value || '0'), dur ? Math.max(0, dur - 0.05) : 1e9));
+        const png = $('fr-fmt').value === 'png', ext = png ? 'png' : 'jpg', mime = png ? 'image/png' : 'image/jpeg';
+        const base = file.name.replace(/\.[^.]+$/,'');
+        let times = [s];
+        if (getRadio('fr') === 'every') {
+          const { len } = readClip(host); const gap = +$('fr-gap').value || 2;
+          times = []; for (let t = s; (t === s || t <= s + len - 0.05) && times.length < 300; t += gap) times.push(t);
+        }
+        const outputs = await grabFrames(file, times, mime, png);
+        const named = outputs.map((b, i) => ({ name:`${base}-${fmtClock(times[i]).replace(':','m')}s.${ext}`, blob:b }));
+        if (named.length === 1) return { blob:named[0].blob, name:named[0].name, mime, compare:false, note: times.length === 1 ? `The frame at ${fmtClock(s)}.` : '' };
+        const zip = await createZip(named);
+        return { blob:zip, name:`${base}-${named.length}-frames.zip`, mime:'application/zip', compare:false, batchCount:named.length, outputs:named, note:`${named.length} pictures, from ${fmtClock(times[0])} to ${fmtClock(times[times.length - 1])}.` };
+      },
+    },
+    'video-rotate': {
+      group:'Video & audio', engine:'ffmpeg', name:'Rotate, flip & crop video', blurb:'Fix a sideways clip or crop it square', icon:ICONS.rotvid,
+      accept:'video/*', dropText:'Drop a video, or click to choose', dropSub:'MP4, MOV or WebM · short clips work best',
+      options(host){
+        host.innerHTML = radios('rv', [
+            {v:'0',n:'Don’t turn it',d:'Keep it the way it is',def:true},
+            {v:'90',n:'Turn right',d:'90° clockwise'},
+            {v:'270',n:'Turn left',d:'90° anticlockwise'},
+            {v:'180',n:'Upside down',d:'180°'},
+          ])
+          + `<label class="opt-check"><input type="checkbox" id="rv-h"/> Mirror it (flip left to right)</label>
+            <label class="opt-check"><input type="checkbox" id="rv-v"/> Flip it top to bottom</label>
+            <div class="field"><label for="rv-crop">Crop to a shape</label><select id="rv-crop"><option value="">Don’t crop</option><option value="1">Square (1:1)</option><option value="0.5625">Tall 9:16 (Reels, TikTok, Shorts)</option><option value="0.8">4:5 (Instagram feed)</option><option value="1.7778">Wide 16:9 (YouTube)</option></select></div>
+            <p class="note-soft" style="text-align:left;margin:0 0 16px">Cropping keeps the middle of the picture. To fit a shape without cutting anything off, use <a href="/resize-video-for-reels/">Resize video for Reels</a>.</p>`;
+      },
+      async run(file){
+        const deg = getRadio('rv') || '0', h = $('rv-h').checked, v = $('rv-v').checked, r = parseFloat($('rv-crop').value || '0');
+        const vf = [];
+        if (deg === '90') vf.push('transpose=1'); else if (deg === '270') vf.push('transpose=2'); else if (deg === '180') vf.push('hflip','vflip');
+        if (h) vf.push('hflip'); if (v) vf.push('vflip');
+        if (r) vf.push(`crop='trunc(if(gt(iw/ih,${r}),ih*${r},iw)/2)*2':'trunc(if(gt(iw/ih,${r}),ih,iw/${r})/2)*2'`);
+        if (!vf.length) throw new Error('nothing-to-do');
+        vf.push('format=yuv420p');
+        const blob = await runFfmpeg(file, ['-vf', vf.join(','), '-c:v','libx264','-crf','20','-preset','veryfast','-c:a','aac','-b:a','160k','-movflags','+faststart'], 'out.mp4', 'video/mp4');
+        const bits = [deg !== '0' && (deg === '90' ? 'turned right' : deg === '270' ? 'turned left' : 'turned upside down'), h && 'mirrored', v && 'flipped', r && 'cropped'].filter(Boolean);
+        return { blob, name:file.name.replace(/\.[^.]+$/,'') + '-edited.mp4', mime:'video/mp4', compare:false, note:`Done: ${bits.join(', ')}.` };
+      },
+    },
     'checkup-fix': {
       group:'Hidden', hidden:true, engine:'mixed', batch:true, name:'Fix my files', blurb:'', icon:ICONS.check,
       accept:'image/*,.heic,.heif,video/*', dropText:'Drop files', dropSub:'',
@@ -2746,7 +2970,12 @@ import { DESTS as SHERPA_DESTS, planFor as sherpaPlanFor, mountMediaAsk } from '
     'audiogram':'/audiogram-maker/',
     'image-ocr':'/image-to-text/',
     'image-upscale':'/upscale-image/',
-    'audio-cut':'/audio-cutter/'
+    'audio-cut':'/audio-cutter/',
+    'image-pdf':'/images-to-pdf/',
+    'image-redact':'/blur-image/',
+    'video-music':'/add-music-to-video/',
+    'video-frames':'/video-to-jpg/',
+    'video-rotate':'/rotate-video/'
   };
 
   const HUB_POPULAR = ['image-compress','image-resize','image-convert','heic-jpg','remove-background','strip-metadata','video-compress','video-mp4','video-trim','extract-audio','video-captions','image-ocr','image-to-size','video-gif'];
@@ -3047,6 +3276,8 @@ import { DESTS as SHERPA_DESTS, planFor as sherpaPlanFor, mountMediaAsk } from '
       else if (/blur-empty/.test(message)) showErr('Mark something to hide', 'No faces were found and no areas are marked. Drag across each face, plate or name you want hidden.');
       else if (/size-impossible/.test(message)) showErr('Can’t get it that small', 'Even at the lowest quality and a much smaller size it’s still over the limit. Try a bigger limit, or crop the picture first.');
       else if (/join-one/.test(message)) showErr('Choose at least two videos', 'Click “Change file” and pick all the clips you want to join at once.');
+      else if (/need-video-music/.test(message)) showErr('Choose a video and a song', 'Click “Change file” and pick one video plus one MP3, M4A or WAV file together.');
+      else if (/nothing-to-do/.test(message)) showErr('Pick a change first', 'Choose a turn, a flip or a crop shape, then try again.');
       else if (/need-video-subs/.test(message)) showErr('Choose a video and a subtitle file', 'Click “Change file” and pick one video plus one .srt or .vtt file together.');
       else if (/no-subs/.test(message)) showErr('No subtitles found in that file', 'Check it’s an SRT or VTT file with times like 00:00:01,000 --> 00:00:03,000.');
       else if (/NotAllowedError|Permission denied|AbortError/.test(message) && currentId === 'screen-record') showErr('Recording didn’t start', 'Your browser asked what to share and nothing was chosen, or permission was turned off. Click Start recording and pick a screen, window or tab.');
@@ -3263,8 +3494,8 @@ import { DESTS as SHERPA_DESTS, planFor as sherpaPlanFor, mountMediaAsk } from '
   /* ---------- next steps after a result ---------- */
   const NEXT_STEPS = {
     audio: [['audio-cut','Cut or convert it'],['ringtone','Make a ringtone'],['audiogram','Make an audiogram video'],['audio-denoise','Reduce background noise'],['audio-level','Even out the volume']],
-    image: [['blur-faces','Blur faces & plates'],['image-text','Add text'],['image-collage','Make a collage'],['strip-metadata','Remove location & camera data'],['image-to-size','Compress to a size'],['image-resize','Resize it for a site'],['image-watermark','Add a watermark'],['image-convert','Change the format'],['palette','Get its colour palette']],
-    video: [['video-captions','Add captions'],['video-vertical','Make it 9:16 for Reels'],['audio-denoise','Reduce background noise'],['video-compress','Compress it'],['video-trim','Trim it'],['audio-level','Even out the volume'],['video-gif','Make a GIF'],['video-mute','Remove the sound'],['strip-metadata','Remove location data']],
+    image: [['blur-faces','Blur faces & plates'],['image-text','Add text'],['image-collage','Make a collage'],['strip-metadata','Remove location & camera data'],['image-to-size','Compress to a size'],['image-resize','Resize it for a site'],['image-watermark','Add a watermark'],['image-convert','Change the format'],['palette','Get its colour palette'],['image-pdf','Turn it into a PDF']],
+    video: [['video-captions','Add captions'],['video-music','Add music'],['video-vertical','Make it 9:16 for Reels'],['audio-denoise','Reduce background noise'],['video-compress','Compress it'],['video-rotate','Rotate or crop it'],['video-frames','Save a frame as a picture'],['video-trim','Trim it'],['audio-level','Even out the volume'],['video-gif','Make a GIF'],['video-mute','Remove the sound'],['strip-metadata','Remove location data']],
   };
   function renderNextSteps(outputs) {
     const slot = $('d-next'); slot.innerHTML = '';
@@ -3276,6 +3507,7 @@ import { DESTS as SHERPA_DESTS, planFor as sherpaPlanFor, mountMediaAsk } from '
     const list = isGif ? [] : (NEXT_STEPS[kind] || []).filter(([id]) => id !== currentId && TOOLS[id] && TOOL_PATHS[id] && (outputs.length === 1 || TOOLS[id].batch)).slice(0, 4);
     let html = list.length ? `<div class="next-steps"><p class="plabel">Keep going with ${outputs.length > 1 ? 'these files' : 'this file'}</p><div class="next-grid">${list.map(([id, label]) => `<button type="button" class="next-btn" data-next="${id}">${label} <span aria-hidden="true">→</span></button>`).join('')}</div></div>` : '';
     if (kind === 'image') html += `<p class="suite-link">Putting photos into a document? <a href="https://pdf.inkwelltools.com/?utm_source=inkwelltools&amp;utm_medium=media&amp;utm_campaign=next-step" target="_blank" rel="noopener">Inkwell PDF</a> turns images into a PDF, merges files and collects e-signatures.</p>`;
+    if (kind === 'application' && outputs.every(o => /pdf/.test(o.blob.type))) html += `<p class="suite-link">Next: <a href="https://pdf.inkwelltools.com/?utm_source=inkwelltools&amp;utm_medium=media&amp;utm_campaign=images-to-pdf" target="_blank" rel="noopener">Inkwell PDF</a> merges it with other PDFs, compresses it and collects e-signatures. Merge and compress are free.</p>`;
     if (kind === 'video') html += `<p class="suite-link">Posting it somewhere? <a href="https://blot.inkwelltools.com/?utm_source=inkwelltools&amp;utm_medium=media&amp;utm_campaign=next-step" target="_blank" rel="noopener">Inkwell Blot</a> makes a short link and QR code for wherever you share it, free.</p>`;
     slot.innerHTML = html;
     slot.querySelectorAll('[data-next]').forEach(button => button.addEventListener('click', async () => {
@@ -3442,8 +3674,8 @@ import { DESTS as SHERPA_DESTS, planFor as sherpaPlanFor, mountMediaAsk } from '
 
   /* ---------- round 15: files shared from the phone's share sheet ---------- */
   const SHARE_TOOLS = {
-    image: [['image-compress','Compress'],['image-resize','Resize'],['image-upscale','Make it bigger (AI)'],['image-ocr','Copy the text in it'],['image-text','Add text'],['remove-background','Remove the background'],['blur-faces','Blur faces & plates'],['strip-metadata','Remove location data'],['image-collage','Make a collage'],['image-convert','Change the format']],
-    video: [['video-compress','Compress'],['video-trim','Trim'],['video-captions','Add captions'],['video-vertical','Make it 9:16 for Reels'],['video-gif','Make a GIF'],['extract-audio','Save the sound as MP3'],['video-mute','Remove the sound'],['strip-metadata','Remove location data']],
+    image: [['image-compress','Compress'],['image-resize','Resize'],['image-upscale','Make it bigger (AI)'],['image-ocr','Copy the text in it'],['image-text','Add text'],['remove-background','Remove the background'],['blur-faces','Blur faces & plates'],['strip-metadata','Remove location data'],['image-collage','Make a collage'],['image-pdf','Turn into a PDF'],['image-convert','Change the format']],
+    video: [['video-compress','Compress'],['video-trim','Trim'],['video-captions','Add captions'],['video-vertical','Make it 9:16 for Reels'],['video-gif','Make a GIF'],['video-music','Add music'],['video-rotate','Rotate or crop'],['extract-audio','Save the sound as MP3'],['video-mute','Remove the sound'],['strip-metadata','Remove location data']],
     audio: [['ringtone','Make a ringtone'],['audiogram','Make an audiogram video'],['audio-denoise','Reduce background noise'],['audio-level','Even out the volume']],
   };
   async function showSharedFiles() {
