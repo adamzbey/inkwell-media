@@ -8,7 +8,7 @@ mediaShell.innerHTML = `
         <p>Drop a photo or video to see what it gives away and what might stop it opening or sending: your location, the camera, an awkward format, or a size that's too big to email. Then tell Sherpa where it's going and it says what to change. Nothing is uploaded.</p>
       </div>
       <button type="button" class="drop drop-compact" id="ck-drop">
-        <svg viewBox="0 0 24 24" fill="none" stroke="#cca24e" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+        <svg viewBox="0 0 24 24" fill="none" stroke="#C9A25F" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
         <div class="big">Drop photos or videos to check them</div>
         <div class="small">JPG, PNG, WebP, HEIC, MP4, MOV · several at once is fine</div>
       </button>
@@ -28,7 +28,7 @@ mediaShell.innerHTML = `
     <div class="card">
       <div id="s-pick">
         <button type="button" class="drop" id="drop" aria-describedby="tool-capacity">
-          <svg id="drop-icon" viewBox="0 0 24 24" fill="none" stroke="#cca24e" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+          <svg id="drop-icon" viewBox="0 0 24 24" fill="none" stroke="#C9A25F" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
           <div class="big" id="drop-big">Drop a file here, or click to choose</div>
           <div class="small" id="drop-small">Works best on a computer</div>
         </button>
@@ -37,7 +37,7 @@ mediaShell.innerHTML = `
 
       <div id="s-ready" class="hidden">
         <div class="filerow">
-          <div class="fic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#cca24e" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg></div>
+          <div class="fic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#C9A25F" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg></div>
           <div style="min-width:0"><div class="fname" id="r-name">file</div><div class="fsize" id="r-size">—</div></div>
         </div>
         <div id="opts"></div>

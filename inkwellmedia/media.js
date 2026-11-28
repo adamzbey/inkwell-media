@@ -139,14 +139,14 @@ import { DESTS as SHERPA_DESTS, planFor as sherpaPlanFor, mountMediaAsk } from '
       const ctx = canvas.getContext('2d');
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
-      ctx.fillStyle = 'rgba(20,16,25,.58)';
+      ctx.fillStyle = 'rgba(14,14,12,.58)';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
       const sourceX = x * image.width / canvas.width;
       const sourceY = y * image.height / canvas.height;
       const sourceW = w * image.width / canvas.width;
       const sourceH = h * image.height / canvas.height;
       ctx.drawImage(image, sourceX, sourceY, sourceW, sourceH, x, y, w, h);
-      ctx.strokeStyle = '#cca24e'; ctx.lineWidth = 2; ctx.setLineDash([7,5]);
+      ctx.strokeStyle = '#C9A25F'; ctx.lineWidth = 2; ctx.setLineDash([7,5]);
       ctx.strokeRect(x + 1, y + 1, Math.max(0,w - 2), Math.max(0,h - 2));
       ctx.setLineDash([]);
       $('crop-size').textContent = `${Math.max(1, Math.round(sourceW))} × ${Math.max(1, Math.round(sourceH))} px`;
@@ -280,7 +280,7 @@ import { DESTS as SHERPA_DESTS, planFor as sherpaPlanFor, mountMediaAsk } from '
       ctx.font = `600 ${fontSize}px Fraunces, Georgia, serif`; ctx.textBaseline = 'top';
       const metrics = ctx.measureText(text); const markW = metrics.width; const markH = fontSize * 1.18;
       const pos = watermarkPosition(position, image.width, image.height, markW, markH, pad);
-      ctx.lineJoin = 'round'; ctx.lineWidth = Math.max(2, fontSize * .08); ctx.strokeStyle = 'rgba(20,16,25,.72)';
+      ctx.lineJoin = 'round'; ctx.lineWidth = Math.max(2, fontSize * .08); ctx.strokeStyle = 'rgba(14,14,12,.72)';
       ctx.fillStyle = $('wm-color').value || '#ffffff'; ctx.strokeText(text, pos.x, pos.y); ctx.fillText(text, pos.x, pos.y);
     }
     ctx.globalAlpha = 1;
@@ -798,7 +798,7 @@ import { DESTS as SHERPA_DESTS, planFor as sherpaPlanFor, mountMediaAsk } from '
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
       redact(ctx, image, blurState.boxes, blurState.style, blurState.strength, scale);
-      ctx.lineWidth = 2; ctx.setLineDash([6, 4]); ctx.strokeStyle = '#cca24e';
+      ctx.lineWidth = 2; ctx.setLineDash([6, 4]); ctx.strokeStyle = '#C9A25F';
       for (const b of blurState.boxes) ctx.strokeRect(b.x * scale, b.y * scale, b.w * scale, b.h * scale);
       if (blurState.drag && blurState.drag.w) { ctx.strokeStyle = '#ffffff'; const d = blurState.drag; ctx.strokeRect(d.x, d.y, d.w, d.h); }
       ctx.setLineDash([]);
@@ -1012,9 +1012,9 @@ import { DESTS as SHERPA_DESTS, planFor as sherpaPlanFor, mountMediaAsk } from '
       ctx.drawImage(image, idState.ox, idState.oy, image.width * idState.s, image.height * idState.s);
       const headMid = (p.head[0] + p.head[1]) / 2;
       const top = (H - H * headMid) * 0.45, chin = top + H * headMid;
-      ctx.strokeStyle = '#cca24e'; ctx.lineWidth = 2; ctx.setLineDash([8, 6]);
+      ctx.strokeStyle = '#C9A25F'; ctx.lineWidth = 2; ctx.setLineDash([8, 6]);
       [top, chin].forEach((y) => { ctx.beginPath(); ctx.moveTo(W * 0.2, y); ctx.lineTo(W * 0.8, y); ctx.stroke(); });
-      ctx.setLineDash([]); ctx.strokeStyle = 'rgba(204,162,78,.55)';
+      ctx.setLineDash([]); ctx.strokeStyle = 'rgba(201,162,95,.55)';
       ctx.beginPath(); ctx.ellipse(W / 2, (top + chin) / 2, H * headMid * 0.36, H * headMid / 2, 0, 0, Math.PI * 2); ctx.stroke();
       $('id-tip').textContent = p.tip;
       const gap = idState.ox > 1 || idState.oy > 1 || idState.ox + image.width * idState.s < W - 1 || idState.oy + image.height * idState.s < H - 1;
@@ -1403,7 +1403,7 @@ import { DESTS as SHERPA_DESTS, planFor as sherpaPlanFor, mountMediaAsk } from '
         <div class="field"><label for="pf-size">Size</label><select id="pf-size"><option value="400">400 × 400 (LinkedIn, Slack, email)</option><option value="800" selected>800 × 800</option><option value="1080">1080 × 1080 (Instagram, Facebook)</option></select></div>
         <div class="field"><label for="pf-bg">Outside the circle</label><select id="pf-bg"><option value="clear">Transparent (PNG)</option><option value="white">White</option><option value="square">Keep it square (no circle)</option></select></div>
       </div>
-      <label class="opt-check"><input type="checkbox" id="pf-ring"/> Add a ring <input type="color" id="pf-ringc" value="#cca24e" aria-label="Ring colour" style="margin-left:8px;vertical-align:middle"/></label>`;
+      <label class="opt-check"><input type="checkbox" id="pf-ring"/> Add a ring <input type="color" id="pf-ringc" value="#C9A25F" aria-label="Ring colour" style="margin-left:8px;vertical-align:middle"/></label>`;
     const image = await loadImage(file);
     const canvas = $('pf-canvas'); const S = 400;
     pfState = { image, s: Math.max(S / image.width, S / image.height), ox: 0, oy: 0 };
@@ -1416,7 +1416,7 @@ import { DESTS as SHERPA_DESTS, planFor as sherpaPlanFor, mountMediaAsk } from '
       ctx.fillStyle = '#e9e4da'; ctx.fillRect(0, 0, S, S);
       ctx.drawImage(image, pfState.ox, pfState.oy, image.width * pfState.s, image.height * pfState.s);
       if ($('pf-bg').value !== 'square') {
-        ctx.save(); ctx.fillStyle = 'rgba(20,16,25,.55)'; ctx.beginPath(); ctx.rect(0, 0, S, S); ctx.arc(S / 2, S / 2, S / 2 - 2, 0, Math.PI * 2, true); ctx.fill('evenodd'); ctx.restore();
+        ctx.save(); ctx.fillStyle = 'rgba(14,14,12,.55)'; ctx.beginPath(); ctx.rect(0, 0, S, S); ctx.arc(S / 2, S / 2, S / 2 - 2, 0, Math.PI * 2, true); ctx.fill('evenodd'); ctx.restore();
       }
       if ($('pf-ring').checked) { ctx.strokeStyle = $('pf-ringc').value; ctx.lineWidth = S * 0.035; ctx.beginPath(); ctx.arc(S / 2, S / 2, S / 2 - S * 0.0175, 0, Math.PI * 2); ctx.stroke(); }
     };
@@ -1667,8 +1667,8 @@ import { DESTS as SHERPA_DESTS, planFor as sherpaPlanFor, mountMediaAsk } from '
     slideshow: '<rect x="3" y="5" width="13" height="10" rx="1.5"/><path d="M7 19h13a1 1 0 0 0 1-1V9"/><path d="m8.5 8 4 2-4 2z"/>',
     sparkle: '<path d="m12 3-1.4 3.6L7 8l3.6 1.4L12 13l1.4-3.6L17 8l-3.6-1.4z"/><path d="m5 14-.8 2.2L2 17l2.2.8L5 20l.8-2.2L8 17l-2.2-.8z"/><path d="m19 14-.8 2.2L16 17l2.2.8L19 20l.8-2.2L22 17l-2.2-.8z"/>',
   };
-  const svg = (p, stroke='#cca24e') => `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="${stroke}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
-  const bigsvg = (p) => `<svg viewBox="0 0 24 24" fill="none" stroke="#cca24e" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
+  const svg = (p, stroke='#C9A25F') => `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="${stroke}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
+  const bigsvg = (p) => `<svg viewBox="0 0 24 24" fill="none" stroke="#C9A25F" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
 
   // preset radio helper
   function radios(name, items) {
@@ -1720,7 +1720,7 @@ import { DESTS as SHERPA_DESTS, planFor as sherpaPlanFor, mountMediaAsk } from '
   const SHOT_BGS = {
     sunset: ['Sunset', ['#ff9a8b', '#ff6a88', '#ff99ac']],
     ocean: ['Ocean', ['#2b5876', '#4e4376']],
-    ink: ['Ink & gold', ['#141019', '#3a2c55', '#cca24e']],
+    ink: ['Ink & gold', ['#0E0E0C', '#3a2c55', '#C9A25F']],
     mint: ['Mint', ['#a8edea', '#7ed6c4']],
     peach: ['Peach', ['#ffecd2', '#fcb69f']],
     sky: ['Sky', ['#89f7fe', '#66a6ff']],
@@ -1734,7 +1734,7 @@ import { DESTS as SHERPA_DESTS, planFor as sherpaPlanFor, mountMediaAsk } from '
     ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
   }
   function paintBackground(ctx, W, H, key, custom) {
-    const stops = key === 'custom' ? [custom || '#cca24e'] : SHOT_BGS[key][1];
+    const stops = key === 'custom' ? [custom || '#C9A25F'] : SHOT_BGS[key][1];
     if (stops.length === 1) { ctx.fillStyle = stops[0]; ctx.fillRect(0, 0, W, H); return; }
     const g = ctx.createLinearGradient(0, 0, W, H);
     stops.forEach((c, i) => g.addColorStop(i / (stops.length - 1), c));
@@ -1786,7 +1786,7 @@ import { DESTS as SHERPA_DESTS, planFor as sherpaPlanFor, mountMediaAsk } from '
     shotState = { image };
     const sel = (id, label, entries, def) => `<div class="field"><label for="${id}">${label}</label><select id="${id}">${entries.map(([v, n]) => `<option value="${v}"${v === def ? ' selected' : ''}>${n}</option>`).join('')}</select></div>`;
     host.innerHTML = `<canvas class="live-preview" id="sh-prev" aria-label="Preview"></canvas>
-      <div class="field-row">${sel('sh-bg', 'Background', Object.entries(SHOT_BGS).map(([k, v]) => [k, v[0]]), 'ink')}<div class="field"><label for="sh-color">My colour</label><input type="color" id="sh-color" value="#cca24e"/></div></div>
+      <div class="field-row">${sel('sh-bg', 'Background', Object.entries(SHOT_BGS).map(([k, v]) => [k, v[0]]), 'ink')}<div class="field"><label for="sh-color">My colour</label><input type="color" id="sh-color" value="#C9A25F"/></div></div>
       <div class="field-row">${sel('sh-frame', 'Frame', [['none', 'No frame'], ['light', 'Browser window (light)'], ['dark', 'Browser window (dark)'], ['phone', 'Phone']], 'light')}${sel('sh-size', 'Size', Object.entries(SHOT_SIZES).map(([k, v]) => [k, v[0]]), 'auto')}</div>
       <div class="field-row">${sel('sh-pad', 'Space around it', [['s', 'Small'], ['m', 'Medium'], ['l', 'Large']], 'm')}${sel('sh-radius', 'Corners', [['none', 'Square'], ['small', 'Slightly rounded'], ['large', 'Rounded']], 'small')}</div>
       <label class="opt-check"><input type="checkbox" id="sh-shadow" checked/> Soft shadow</label>`;
@@ -1854,7 +1854,7 @@ import { DESTS as SHERPA_DESTS, planFor as sherpaPlanFor, mountMediaAsk } from '
     const cw = W / cols.length;
     cols.forEach((col, i) => {
       ctx.fillStyle = col.hex; ctx.fillRect(i * cw, thumbH, Math.ceil(cw), sw);
-      ctx.fillStyle = '#141019'; ctx.font = '600 26px Inter, system-ui, sans-serif'; ctx.textAlign = 'center';
+      ctx.fillStyle = '#0E0E0C'; ctx.font = '600 26px Inter, system-ui, sans-serif'; ctx.textAlign = 'center';
       ctx.fillText(col.hex.toUpperCase(), i * cw + cw / 2, thumbH + sw + 40);
     });
     return c;
@@ -1933,7 +1933,7 @@ import { DESTS as SHERPA_DESTS, planFor as sherpaPlanFor, mountMediaAsk } from '
       let out = null; try { out = await drawQr(560); } catch (_) {}
       if (ticket !== pending || !$('qr-prev')) return;
       prev.width = prev.height = 560; prev.style.width = '280px';
-      if (!out) { ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, 560, 560); ctx.fillStyle = '#9a90ad'; ctx.font = '500 26px Inter, sans-serif'; ctx.textAlign = 'center'; ctx.fillText('Your code appears here', 280, 286); $('go').disabled = true; $('qr-warn').textContent = ''; return; }
+      if (!out) { ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, 560, 560); ctx.fillStyle = '#BDB5A4'; ctx.font = '500 26px Inter, sans-serif'; ctx.textAlign = 'center'; ctx.fillText('Your code appears here', 280, 286); $('go').disabled = true; $('qr-warn').textContent = ''; return; }
       ctx.drawImage(out.canvas, 0, 0);
       $('go').disabled = false;
       const warn = [];
@@ -1978,7 +1978,7 @@ import { DESTS as SHERPA_DESTS, planFor as sherpaPlanFor, mountMediaAsk } from '
   function startPicker(host, file, inputId) {
     const url = URL.createObjectURL(file); if (clipUrl) URL.revokeObjectURL(clipUrl); clipUrl = url;
     const tag = isVideoFile(file) ? 'video' : 'audio';
-    host.insertAdjacentHTML('afterbegin', `<${tag} id="sp-media" src="${url}" controls preload="metadata" style="width:100%;${tag === 'video' ? 'max-height:220px;border-radius:10px;' : ''}margin:4px 0 6px"></${tag}><button type="button" class="linkbtn" id="sp-set" style="margin:0 0 12px">Start from where it’s playing now</button>`);
+    host.insertAdjacentHTML('afterbegin', `<${tag} id="sp-media" src="${url}" controls preload="metadata" style="width:100%;${tag === 'video' ? 'max-height:220px;border-radius:0;' : ''}margin:4px 0 6px"></${tag}><button type="button" class="linkbtn" id="sp-set" style="margin:0 0 12px">Start from where it’s playing now</button>`);
     $('sp-set').addEventListener('click', () => { const t = $('sp-media').currentTime || 0; $(inputId).value = fmtClock(t); $(inputId).dispatchEvent(new Event('input', { bubbles: true })); });
   }
 
@@ -2658,7 +2658,7 @@ import { DESTS as SHERPA_DESTS, planFor as sherpaPlanFor, mountMediaAsk } from '
       options(host){
         host.innerHTML = `<div class="field"><label for="fv-name">Website or app name</label><input type="text" id="fv-name" placeholder="My site" maxlength="40"/></div>
           <div class="field-row"><div class="field"><label for="fv-bg">Background</label><select id="fv-bg"><option value="">Transparent</option><option value="#ffffff">White</option><option value="custom">A colour…</option></select></div>
-          <div class="field"><label for="fv-color">Colour</label><input type="color" id="fv-color" value="#141019"/></div>
+          <div class="field"><label for="fv-color">Colour</label><input type="color" id="fv-color" value="#0E0E0C"/></div>
           <div class="field"><label for="fv-pad">Space around the logo</label><select id="fv-pad"><option value="0">None</option><option value="0.06" selected>A little</option><option value="0.14">More</option></select></div></div>
           <label class="opt-check"><input type="checkbox" id="fv-round"/> Rounded square background</label>
           <p class="note-soft" style="text-align:left;margin:0 0 16px">You get a ZIP with favicon.ico (16, 32 and 48 px inside), PNG and SVG icons, Apple touch and Android icons (including a “maskable” one), a site.webmanifest and the lines to paste into your page’s &lt;head&gt;.</p>`;
@@ -2794,7 +2794,7 @@ import { DESTS as SHERPA_DESTS, planFor as sherpaPlanFor, mountMediaAsk } from '
           <div class="field"><label for="ag-sub">Second line (optional)</label><input type="text" id="ag-sub" maxlength="80" placeholder="The Small Business Hour"/></div>
           <div class="field-row"><div class="field"><label for="ag-start">Start at (minutes:seconds)</label><input type="text" id="ag-start" value="0:00" inputmode="numeric"/></div>
           <div class="field"><label for="ag-len">Length</label><select id="ag-len"><option value="15">15 seconds</option><option value="30" selected>30 seconds</option><option value="45">45 seconds</option><option value="60">60 seconds</option><option value="90">90 seconds</option></select></div></div>
-          <div class="field-row"><div class="field"><label for="ag-bg">Background</label><input type="color" id="ag-bg" value="#141019"/></div><div class="field"><label for="ag-wave">Wave colour</label><input type="color" id="ag-wave" value="#cca24e"/></div></div>
+          <div class="field-row"><div class="field"><label for="ag-bg">Background</label><input type="color" id="ag-bg" value="#0E0E0C"/></div><div class="field"><label for="ag-wave">Wave colour</label><input type="color" id="ag-wave" value="#C9A25F"/></div></div>
           <div class="field"><label for="ag-style">Wave style</label><select id="ag-style"><option value="cline">Filled</option><option value="line">Lines</option><option value="p2p">Thin line</option></select></div>
           <p class="note-soft" style="text-align:left;margin:0 0 16px">${selectedFiles.some((f) => /^image\//.test(f.type)) ? 'Your picture is used as the cover.' : 'Tip: choose a cover picture together with the audio to show it on the video.'} Short clips work best; a 30-second clip takes a minute or two.</p>`;
         if (audio) startPicker(host, audio, 'ag-start');
@@ -3954,7 +3954,7 @@ import { DESTS as SHERPA_DESTS, planFor as sherpaPlanFor, mountMediaAsk } from '
     const url = 'https://inkwelltools.com' + location.pathname;
     const name = (document.querySelector('h1') || {}).textContent || document.title;
     const plain = `<a href="${url}">${escapeHtml(name)}</a> (free, runs in your browser, by Inkwell Media)`;
-    const card = `<a href="${url}" style="display:inline-block;padding:12px 16px;border:1px solid #cca24e;border-radius:10px;background:#141019;color:#f3eee6;font:500 15px/1.4 system-ui,sans-serif;text-decoration:none">${escapeHtml(name)} <span style="color:#cca24e">→</span><br><span style="font-size:12.5px;color:#9a90ad">Free · nothing uploaded · Inkwell Media</span></a>`;
+    const card = `<a href="${url}" style="display:inline-block;padding:12px 16px;border:1px solid #C9A25F;border-radius:0;background:#0E0E0C;color:#f3eee6;font:500 15px/1.4 system-ui,sans-serif;text-decoration:none">${escapeHtml(name)} <span style="color:#C9A25F">→</span><br><span style="font-size:12.5px;color:#BDB5A4">Free · nothing uploaded · Inkwell Media</span></a>`;
     const d = document.createElement('details'); d.id = 'link-tool';
     d.innerHTML = `<summary>Link to this tool from your site or class page</summary><p>Copy one of these into your web page, blog post or newsletter. Thank you for sharing it.</p>
       <div class="field"><label for="lt-plain">A plain link</label><textarea id="lt-plain" rows="2" readonly>${escapeHtml(plain)}</textarea></div>
