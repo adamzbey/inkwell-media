@@ -39,6 +39,7 @@ export const CATALOG = {
   '/compress-video/': 'Compress a video', '/compress-video-for-email/': 'Compress a video to under 25 MB for email',
   '/compress-video-for-discord/': 'Compress a video to under 20 MB for Discord', '/compress-video-for-whatsapp/': 'Compress a video to under 16 MB for WhatsApp',
   '/convert-to-mp4/': 'Convert MOV, HEVC or other video to MP4 that plays everywhere',
+  '/video-link-to-mp4/': 'Got a YouTube, Facebook or TikTok link? Save the video the official way, then make it an MP4',
   '/trim-video/': 'Trim a video to a shorter clip', '/join-videos/': 'Join several videos into one',
   '/resize-video-for-reels/': 'Make a video vertical 9:16 for Reels, TikTok and Shorts',
   '/auto-captions/': 'Auto captions as an SRT file or burned in', '/tiktok-captions/': 'Burn big bold captions into a vertical video',
