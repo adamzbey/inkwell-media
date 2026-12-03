@@ -80,6 +80,13 @@
 .ikp-fb-btns button:hover,.ikp-fb-btns button:focus-visible,.ikp-fb-send:hover,.ikp-fb-send:focus-visible{background:rgba(201,162,95,.18);outline:none}
 .ikp-fb-btns button[aria-pressed=true]{background:rgba(201,162,95,.28);border-color:#C9A25F}
 .ikp-fb-more{margin-top:10px}
+.ikp-fb-why{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.ikp-fb-why[hidden]{display:none}
+.ikp-fb-wq{flex:1 0 100%;margin:0;font-size:13px;color:#b5abc6}
+.ikp-fb-why button{font:inherit;font-size:12.5px;color:#f3eee6;background:rgba(243,238,230,.06);border:1px solid rgba(243,238,230,.22);border-radius:999px;padding:5px 11px;cursor:pointer}
+.ikp-fb-why button:hover,.ikp-fb-why button:focus-visible{border-color:#C9A25F;outline:none}
+.ikp-fb-why button[aria-pressed=true]{background:rgba(201,162,95,.28);border-color:#C9A25F}
+.ikp-fb-why button:disabled{cursor:default}
 .ikp-fb-more[hidden]{display:none}
 .ikp-fb-more textarea{width:100%;box-sizing:border-box;min-height:70px;resize:vertical;background:rgba(243,238,230,.05);color:#f3eee6;border:1px solid rgba(243,238,230,.2);border-radius:0;padding:8px 10px;font:inherit;font-size:13.5px}
 .ikp-fb-more textarea:focus{outline:2px solid #C9A25F;outline-offset:1px}
@@ -248,21 +255,22 @@
     injectCss();
     const base = { app: job.app || 'Inkwell', tool: job.tool || '', page: location.pathname };
     const es = /^es/i.test(document.documentElement.lang || '');
-    const L = es ? { q: '¿Esto hizo lo que necesitabas?', yes: '👍 Sí', no: '👎 No del todo', more: 'Cuéntanos más (opcional)', send: 'Enviar', note: 'Anónimo. No incluyas datos personales.', ph1: '¡Gracias! ¿Qué deberíamos agregar? (opcional)', ph2: '¿Qué salió mal o qué esperabas? (opcional)', t1: 'Gracias, nos ayuda.', t2: 'Gracias, leemos todos los mensajes.', t3: '¡Gracias!', close: 'Cerrar', aria: 'Comentarios rápidos' }
-      : { q: 'Did this do what you needed?', yes: '👍 Yes', no: '👎 Not quite', more: 'Tell us more (optional)', send: 'Send', note: 'Anonymous. Please don’t include personal details.', ph1: 'Thanks! Anything we should add? (optional)', ph2: 'What went wrong, or what did you expect? (optional)', t1: 'Thanks, that helps.', t2: 'Thanks, we read every message.', t3: 'Thanks!', close: 'Close', aria: 'Quick feedback' };
+    const L = es ? { q: '¿Esto hizo lo que necesitabas?', yes: '👍 Sí', no: '👎 No del todo', more: 'Cuéntanos más (opcional)', send: 'Enviar', note: 'Anónimo. No incluyas datos personales.', ph1: '¡Gracias! ¿Qué deberíamos agregar? (opcional)', ph2: '¿Qué salió mal o qué esperabas? (opcional)', t1: 'Gracias, nos ayuda.', t2: 'Gracias, leemos todos los mensajes.', t3: '¡Gracias!', close: 'Cerrar', aria: 'Comentarios rápidos', why: '¿Qué pasó?', r: [['slow', 'Lento o se trabó'], ['wrong', 'Resultado incorrecto'], ['open', 'No abrió mi archivo'], ['find', 'No encontré la opción'], ['other', 'Otra cosa']] }
+      : { q: 'Did this do what you needed?', yes: '👍 Yes', no: '👎 Not quite', more: 'Tell us more (optional)', send: 'Send', note: 'Anonymous. Please don’t include personal details.', ph1: 'Thanks! Anything we should add? (optional)', ph2: 'What went wrong, or what did you expect? (optional)', t1: 'Thanks, that helps.', t2: 'Thanks, we read every message.', t3: 'Thanks!', close: 'Close', aria: 'Quick feedback', why: 'What happened?', r: [['slow', 'Too slow or froze'], ['wrong', 'Wrong result'], ['open', 'Wouldn’t open my file'], ['find', 'Couldn’t find the option'], ['other', 'Something else']] };
     const box = document.createElement('section');
     box.className = 'ikp-fb' + (reduceMotion() ? ' ikp-still' : '');
     box.setAttribute('aria-label', L.aria);
     box.innerHTML = `<button type="button" class="ikp-fb-x" aria-label="${L.close}">×</button>
       <p class="ikp-fb-q">${L.q}${job.tool ? `<span class="ikp-fb-t">${esc(job.tool)}</span>` : ''}</p>
       <div class="ikp-fb-btns"><button type="button" data-v="yes" aria-pressed="false">${L.yes}</button><button type="button" data-v="no" aria-pressed="false">${L.no}</button></div>
+      <div class="ikp-fb-why" hidden role="group" aria-label="${L.why}"><p class="ikp-fb-wq">${L.why}</p>${L.r.map(([k, t]) => `<button type="button" data-r="${k}" aria-pressed="false">${t}</button>`).join('')}</div>
       <div class="ikp-fb-more" hidden><label class="ikp-sr" for="ikp-fb-c">${L.more}</label><textarea id="ikp-fb-c" rows="3" maxlength="1000"></textarea>
         <div class="ikp-fb-row"><button type="button" class="ikp-fb-send">${L.send}</button><span class="ikp-fb-note">${L.note}</span></div></div>
       <p class="ikp-fb-done" role="status" aria-live="polite"></p>`;
     document.body.appendChild(box);
     const mark = () => { const s = fbSeen(); s[key] = Date.now(); try { localStorage.setItem(FB_KEY, JSON.stringify(s)); } catch (_) {} };
     const close = () => { mark(); box.remove(); };
-    let vote = '';
+    let vote = '', reason = '';
     box.querySelector('.ikp-fb-x').addEventListener('click', close);
     box.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
     box.querySelectorAll('[data-v]').forEach((b) => b.addEventListener('click', () => {
@@ -274,12 +282,19 @@
       ta.placeholder = vote === 'yes' ? L.ph1 : L.ph2;
       box.querySelector('.ikp-fb-more').hidden = false;
       box.querySelector('.ikp-fb-done').textContent = L.t1;
-      ta.focus();
+      if (vote === 'no') { box.querySelector('.ikp-fb-why').hidden = false; box.querySelector('[data-r]').focus(); } else ta.focus();
+    }));
+    box.querySelectorAll('[data-r]').forEach((b) => b.addEventListener('click', () => {
+      if (reason) return;
+      reason = b.dataset.r;
+      box.querySelectorAll('[data-r]').forEach((x) => { x.setAttribute('aria-pressed', String(x === b)); x.disabled = true; });
+      postFeedback(Object.assign({ kind: 'reason', vote, comment: b.textContent }, base));
+      box.querySelector('textarea').focus();
     }));
     box.querySelector('.ikp-fb-send').addEventListener('click', () => {
       const comment = box.querySelector('textarea').value.trim().slice(0, 1000);
-      if (comment) postFeedback(Object.assign({ kind: 'comment', vote, comment }, base));
-      box.querySelector('.ikp-fb-more').hidden = true;
+      if (comment) postFeedback(Object.assign({ kind: 'comment', vote, comment: (reason ? '[' + reason + '] ' : '') + comment }, base));
+      box.querySelector('.ikp-fb-more').hidden = true; box.querySelector('.ikp-fb-why').hidden = true;
       box.querySelector('.ikp-fb-done').textContent = comment ? L.t2 : L.t3;
       setTimeout(() => box.remove(), 2200);
     });
